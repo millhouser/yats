@@ -80,6 +80,7 @@ unsigned long lastMqttConnectAttempt = 0;
 #define MEASUREMENT_INTERVALL 5000 // milliseconds
 #define RECONNECT_INTERVALL 600000 // milliseconds
 #define DISPLAY_TIMEOUT 5000 // milliseconds
+#define HISTORY_SIZE 360
 
 // for the displayMinMax() function
 enum minmax { MINMAX_MIN,
@@ -98,6 +99,9 @@ struct measurement max_temp;
 struct measurement min_temp;
 struct measurement max_humi;
 struct measurement min_humi;
+struct measurement measurement_history[HISTORY_SIZE];
+int historyCount = 0;
+int historyStart = 0;
 
 // configure NTP
 const char* ntpServer1 = "pool.ntp.org";
@@ -184,6 +188,7 @@ void setup() {
 
   server.on("/", handleRoot);
   server.on("/sensors", handleSensors);
+  server.on("/history", handleHistory);
   server.on("/settingspage", handleSettingsPage);
   server.on("/settings", HTTP_GET, handleGetSettings);
   server.on("/settings", HTTP_POST, handleSaveSettings);
@@ -206,6 +211,7 @@ void loop() {
   if (checkIntervall(lastMeasurementMillis, MEASUREMENT_INTERVALL)) {
     if (measure() == 0) {
       setMinMax();
+      addHistoryMeasurement();
       // publish measurement over MQTT if connected
       publishMeasurement();
     }

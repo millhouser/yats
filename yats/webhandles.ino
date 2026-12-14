@@ -25,11 +25,38 @@ void handleSensors() {
     json += "\"max_temp_datetime\":\"" + String(dateTimeStr(max_temp.time)) + "\",\n";
     json += "\"min_humi\":" + String(min_humi.humi, 1) + ",\n";
     json += "\"min_humi_datetime\":\"" + String(dateTimeStr(min_humi.time)) + "\",\n";
-    json += "\"max_humi\":" + String(max_temp.humi, 1) + ",\n";
+    json += "\"max_humi\":" + String(max_humi.humi, 1) + ",\n";
     json += "\"max_humi_datetime\":\"" + String(dateTimeStr(max_humi.time)) + "\"\n";
     json += "}";
     
     server.send(200, "application/json", json);
+}
+
+void handleHistory() {
+  String json = "{\"time\":[";
+  for (int i = 0; i < historyCount; i++) {
+    int index = (historyStart + i) % HISTORY_SIZE;
+    if (i > 0) json += ",";
+    json += String((unsigned long)measurement_history[index].time);
+  }
+
+  json += "],\"temp\":[";
+  for (int i = 0; i < historyCount; i++) {
+    int index = (historyStart + i) % HISTORY_SIZE;
+    if (i > 0) json += ",";
+    json += String(measurement_history[index].temp, 1);
+  }
+
+  json += "],\"humi\":[";
+  for (int i = 0; i < historyCount; i++) {
+    int index = (historyStart + i) % HISTORY_SIZE;
+    if (i > 0) json += ",";
+    json += String(measurement_history[index].humi, 1);
+  }
+  json += "]}";
+
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
 }
 
 void handleGetSettings() {

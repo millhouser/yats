@@ -6,7 +6,7 @@ const char* startPage = u8R"rawliteral(
     <title>yats</title>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" href="/style.css?v=5">
+    <link rel="stylesheet" href="/style.css?v=6">
     <!--
     <style>
         body { font-family: Arial; margin: 40px; color: #FFFFFF; }
@@ -35,6 +35,16 @@ const char* startPage = u8R"rawliteral(
             </div>
             <p class="reading-time">Datum/Uhrzeit: <span id="current_datetime">--.--.-- --:--</span></p>
 
+            <h2 class="history-heading">Verlauf (30 Minuten)</h2>
+            <div class="chart-reading">
+                <h3>Temperatur</h3>
+                <canvas id="tempChart" role="img" aria-label="Temperaturverlauf"></canvas>
+            </div>
+            <div class="chart-reading">
+                <h3>Luftfeuchtigkeit</h3>
+                <canvas id="humiChart" role="img" aria-label="Verlauf der Luftfeuchtigkeit"></canvas>
+            </div>
+
             <h2 class="history-heading">Minima und Maxima</h2>
             <div class="history-grid">
                 <section class="history-reading">
@@ -62,9 +72,11 @@ const char* startPage = u8R"rawliteral(
 
     <script>
         function updateSensors() {
-            fetch('/sensors')
-                .then(response => response.json())
-                .then(data => {
+            Promise.all([
+                fetch('/sensors').then(response => response.json()),
+                fetch('/history').then(response => response.json())
+            ])
+                .then(([data, history]) => {
                     document.getElementById('current_temp').innerText = data.current_temp;
                     document.getElementById('current_humi').innerText = data.current_humi;
                     document.getElementById('current_datetime').innerText = data.current_datetime;
@@ -76,11 +88,94 @@ const char* startPage = u8R"rawliteral(
                     document.getElementById('min_humi_datetime').innerText = data.min_humi_datetime;
                     document.getElementById('max_humi').innerText = data.max_humi;
                     document.getElementById('max_humi_datetime').innerText = data.max_humi_datetime;
+                    drawChart(document.getElementById('tempChart'), history.time, history.temp, '#667eea', '°C');
+                    drawChart(document.getElementById('humiChart'), history.time, history.humi, '#764ba2', '%');
                 });
+        }
+
+        function drawChart(canvas, times, values, color, unit) {
+            const rect = canvas.getBoundingClientRect();
+            const width = Math.max(280, Math.round(rect.width));
+            const height = 220;
+            const ratio = window.devicePixelRatio || 1;
+            canvas.width = width * ratio;
+            canvas.height = height * ratio;
+            canvas.style.height = height + 'px';
+
+            const ctx = canvas.getContext('2d');
+            ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+            ctx.clearRect(0, 0, width, height);
+
+            const left = 48;
+            const right = 12;
+            const top = 12;
+            const bottom = 32;
+            const chartWidth = width - left - right;
+            const chartHeight = height - top - bottom;
+
+            if (!values.length) {
+                ctx.fillStyle = '#777';
+                ctx.font = '14px sans-serif';
+                ctx.fillText('Noch keine Messwerte', left + 10, height / 2);
+                return;
+            }
+
+            let min = Math.min(...values);
+            let max = Math.max(...values);
+            if (min === max) {
+                min -= 1;
+                max += 1;
+            } else {
+                const padding = (max - min) * 0.1;
+                min -= padding;
+                max += padding;
+            }
+
+            ctx.strokeStyle = '#e1e5e9';
+            ctx.fillStyle = '#777';
+            ctx.font = '11px sans-serif';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= 4; i++) {
+                const y = top + chartHeight * i / 4;
+                ctx.beginPath();
+                ctx.moveTo(left, y);
+                ctx.lineTo(width - right, y);
+                ctx.stroke();
+                const value = max - (max - min) * i / 4;
+                ctx.fillText(value.toFixed(1) + unit, 4, y + 4);
+            }
+
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            values.forEach((value, i) => {
+                const x = values.length === 1
+                    ? left + chartWidth / 2
+                    : left + chartWidth * i / (values.length - 1);
+                const y = top + chartHeight * (max - value) / (max - min);
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+
+            ctx.fillStyle = '#777';
+            ctx.textAlign = 'center';
+            const labelCount = Math.min(5, times.length);
+            for (let i = 0; i < labelCount; i++) {
+                const dataIndex = labelCount === 1 ? 0 : Math.round(i * (times.length - 1) / (labelCount - 1));
+                const x = times.length === 1
+                    ? left + chartWidth / 2
+                    : left + chartWidth * dataIndex / (times.length - 1);
+                const date = new Date(times[dataIndex] * 1000);
+                ctx.fillText(date.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}), x, height - 8);
+            }
         }
         
         // Status beim Laden der Seite aktualisieren
         updateSensors();
+        setInterval(updateSensors, 5000);
+        window.addEventListener('resize', updateSensors);
 
     </script>
 </body>
@@ -94,7 +189,7 @@ String settingsPage = u8R"rawliteral(
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>yats - Einstellungen</title>
-    <link rel="stylesheet" href="/style.css?v=5">
+    <link rel="stylesheet" href="/style.css?v=6">
 </head>
 <body>
     <div class="container">
@@ -365,6 +460,24 @@ header p {
 
 .history-reading p {
     margin: 8px 0;
+}
+
+.chart-reading {
+    margin-bottom: 20px;
+    padding: 12px;
+    border-radius: 10px;
+    background: #f8f9fa;
+}
+
+.chart-reading h3 {
+    color: #555;
+    margin-bottom: 8px;
+}
+
+.chart-reading canvas {
+    width: 100%;
+    height: 220px;
+    display: block;
 }
 
 .page-actions {

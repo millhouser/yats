@@ -31,6 +31,19 @@ int measure() {
   return 0;
 }
 
+void addHistoryMeasurement() {
+  int index;
+  if (historyCount < HISTORY_SIZE) {
+    index = (historyStart + historyCount) % HISTORY_SIZE;
+    historyCount++;
+  } else {
+    index = historyStart;
+    historyStart = (historyStart + 1) % HISTORY_SIZE;
+  }
+
+  measurement_history[index] = current_measurement;
+}
+
 void resetMinMaxTemp() {
   min_temp = current_measurement;
   max_temp = current_measurement;
