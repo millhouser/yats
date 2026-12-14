@@ -11,9 +11,8 @@ void displaySplashScreen() {
 
 void displayMeasurement() {
   display.clearDisplay();
-  display.setCursor(9, 0);
-  display.clearDisplay();
   display.setTextSize(2);
+  display.setCursor(9, 0);
   display.printf("%.1f%cC", current_measurement.temp, DEG);
 
   display.setCursor(87, 9);
@@ -25,10 +24,10 @@ void displayMeasurement() {
 
   display.printf(dateTimeStr(current_measurement.time));
 
-  display.setCursor(0, 27);
-  display.printf("\n\nmin: %.1f%cC, max: %.1f%cC", min_temp.temp, DEG, max_temp.temp, DEG);
   display.setCursor(0, 36);
-  display.printf("\nmin: %.1f%%, max: %.1f%%", min_humi.humi, max_humi.humi);
+  display.printf("min:%.1f%cC,max:%.1f%cC", min_temp.temp, DEG, max_temp.temp, DEG);
+  display.setCursor(0, 45);
+  display.printf("min:%.1f%%, max:%.1f%%", min_humi.humi, max_humi.humi);
   display.display();
 }
 
