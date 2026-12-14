@@ -10,6 +10,8 @@ void connectToWiFi() {
   }
   if (WiFi.status() == WL_CONNECTED) {
     Serial.println("WiFi connected");
+    Serial.print("IP address: ");
+    Serial.println(WiFi.localIP());
   } else {
     Serial.println("WiFi connection failed, starting access point mode");
     WiFi.mode(WIFI_AP);

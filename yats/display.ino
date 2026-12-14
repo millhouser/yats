@@ -24,6 +24,11 @@ void displayMeasurement() {
   display.setCursor(15, 18);
 
   display.printf(dateTimeStr(current_measurement.time));
+
+  display.setCursor(0, 27);
+  display.printf("\n\nmin: %.1f%cC, max: %.1f%cC", min_temp.temp, DEG, max_temp.temp, DEG);
+  display.setCursor(0, 36);
+  display.printf("\nmin: %.1f%%, max: %.1f%%", min_humi.humi, max_humi.humi);
   display.display();
 }
 
@@ -75,17 +80,13 @@ void displayLANInfo() {
 void displayPower(bool powerState) {
   if (powerState) {
     if (!displayOn) {
-      // implement on hardware side first
-      // maybe GP12 (OLED_RST) = HIGH works good enough
-      digitalWrite(OLED_RST, HIGH);
+      display.oled_command(SH110X_DISPLAYON);
       displayOn = true;
     }
     DisplayTimeOutMillis = millis();
   } else {
     if (displayOn) {
-      // implement on hardware side first
-      // maybe GP12 (OLED_RST) = LOW works good enough
-      digitalWrite(OLED_RST, LOW);
+      display.oled_command(SH110X_DISPLAYOFF);
       displayOn = false;
     }
   }

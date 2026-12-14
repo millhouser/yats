@@ -1,14 +1,17 @@
 
 void handleRoot() {
+  server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   server.send(200, "text/html", startPage);
 }
 
 void handleSettingsPage() {
+  server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   server.send(200, "text/html", settingsPage);
 }
 
 void handleCSS() {
-    server.send(200, "text/css", css);
+  server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  server.send(200, "text/css", css);
 }
 
 void handleSensors() {

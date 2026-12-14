@@ -6,30 +6,59 @@ const char* startPage = u8R"rawliteral(
     <title>yats</title>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/style.css?v=5">
     <!--
     <style>
-        body { font-family: Arial; margin: 40px; }
+        body { font-family: Arial; margin: 40px; color: #FFFFFF; }
         button { padding: 10px 20px; margin: 5px; font-size: 16px; }
     </style>
     -->
 </head>
 <body>
-    <h1>yats Webserver</h1>
-    <p>Temperatur: <span id="current_temp">--.-</span>°C</p>
-    <p>Luftfeuchtigkeit: <span id="current_humi">--.-</span>%</p>
-    <p>Datum/Uhrzeit: <span id="current_datetime">--.--.-- --:--</span></p>
-    <br>
-    <br>
-    <p>Minimale Temperatur: <span id="min_temp">--.-</span>°C, <span id="min_temp_datetime">--.--.-- --:--</span></p>
-    <p>Maximale Temperatur: <span id="max_temp">--.-</span>°C, <span id="max_temp_datetime">--.--.-- --:--</span></p>
-    <br>
-    <br>
-    <p>Minimale Feuchtigkeit: <span id="min_humi">--.-</span>%, <span id="min_humi_datetime">--.--.-- --:--</span></p>
-    <p>Maximale Feuchtigkeit: <span id="max_humi">--.-</span>%, <span id="max_humi_datetime">--.--.-- --:--</span></p>
-    <button onclick="updateSensors()">Aktualisieren</button>
-    <br><br>
-    <a href="/settingspage">⚙️ Zu den Einstellungen</a>
+    <div class="container">
+        <header>
+            <h1>🌡️ yats</h1>
+            <p>Temperatur- und Luftfeuchtigkeitsmessung</p>
+        </header>
+
+        <main class="settings-card">
+            <h2>Aktuelle Messwerte</h2>
+            <div class="sensor-grid">
+                <section class="sensor-reading">
+                    <h3>Temperatur</h3>
+                    <p class="sensor-value"><span id="current_temp">--.-</span><span> °C</span></p>
+                </section>
+                <section class="sensor-reading">
+                    <h3>Luftfeuchtigkeit</h3>
+                    <p class="sensor-value"><span id="current_humi">--.-</span><span> %</span></p>
+                </section>
+            </div>
+            <p class="reading-time">Datum/Uhrzeit: <span id="current_datetime">--.--.-- --:--</span></p>
+
+            <h2 class="history-heading">Minima und Maxima</h2>
+            <div class="history-grid">
+                <section class="history-reading">
+                    <h3>Temperatur</h3>
+                    <p>Minimum: <strong><span id="min_temp">--.-</span> °C</strong></p>
+                    <p class="reading-time"><span id="min_temp_datetime">--.--.-- --:--</span></p>
+                    <p>Maximum: <strong><span id="max_temp">--.-</span> °C</strong></p>
+                    <p class="reading-time"><span id="max_temp_datetime">--.--.-- --:--</span></p>
+                </section>
+                <section class="history-reading">
+                    <h3>Luftfeuchtigkeit</h3>
+                    <p>Minimum: <strong><span id="min_humi">--.-</span> %</strong></p>
+                    <p class="reading-time"><span id="min_humi_datetime">--.--.-- --:--</span></p>
+                    <p>Maximum: <strong><span id="max_humi">--.-</span> %</strong></p>
+                    <p class="reading-time"><span id="max_humi_datetime">--.--.-- --:--</span></p>
+                </section>
+            </div>
+
+            <nav class="page-actions">
+                <button class="btn-primary" onclick="updateSensors()">🔄 Aktualisieren</button>
+                <a class="btn-secondary" href="/settingspage">⚙️ Zu den Einstellungen</a>
+            </nav>
+        </main>
+    </div>
 
     <script>
         function updateSensors() {
@@ -52,6 +81,7 @@ const char* startPage = u8R"rawliteral(
         
         // Status beim Laden der Seite aktualisieren
         updateSensors();
+
     </script>
 </body>
 </html>
@@ -64,7 +94,7 @@ String settingsPage = u8R"rawliteral(
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>yats - Einstellungen</title>
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/style.css?v=5">
 </head>
 <body>
     <div class="container">
@@ -72,6 +102,10 @@ String settingsPage = u8R"rawliteral(
             <h1>🔧 yats Konfiguration</h1>
             <p>Aktuelle IP: )rawliteral" + WiFi.localIP().toString() + R"rawliteral(</p>
         </header>
+
+        <nav class="page-actions">
+            <a class="btn-secondary" href="/">← Zurück zur Startseite</a>
+        </nav>
         
         <div class="settings-card">
             <h2>Geräteeinstellungen</h2>
@@ -83,7 +117,7 @@ String settingsPage = u8R"rawliteral(
                 
                 <div class="form-group">
                     <label for="password">Passwort:</label>
-                    <input type="text" id="password" name="password" required>
+                    <input type="password" id="password" name="password" required>
                 </div>
                 
                 <div class="form-group">
@@ -241,6 +275,11 @@ String css = u8R"rawliteral(
     box-sizing: border-box;
 }
 
+html {
+    -webkit-text-size-adjust: none;
+    text-size-adjust: none;
+}
+
 body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
@@ -283,6 +322,56 @@ header p {
     margin-bottom: 25px;
     text-align: center;
     font-size: 1.8em;
+}
+
+.sensor-grid,
+.history-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.sensor-reading,
+.history-reading {
+    padding: 20px;
+    border-radius: 10px;
+    background: #f8f9fa;
+}
+
+.sensor-reading {
+    text-align: center;
+}
+
+.sensor-reading h3,
+.history-reading h3 {
+    margin-bottom: 12px;
+    color: #555;
+}
+
+.sensor-value {
+    color: #667eea;
+    font-size: 2em;
+    font-weight: 700;
+}
+
+.reading-time {
+    color: #777;
+    font-size: 0.9em;
+}
+
+.history-heading {
+    margin-top: 30px;
+}
+
+.history-reading p {
+    margin: 8px 0;
+}
+
+.page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 20px;
 }
 
 .form-group {
@@ -340,6 +429,12 @@ input[type="password"]:focus {
     margin-top: 10px;
 }
 
+.btn-secondary {
+    display: inline-block;
+    text-align: center;
+    text-decoration: none;
+}
+
 .btn-primary {
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
     color: white;
@@ -383,16 +478,158 @@ input[type="password"]:focus {
 }
 
 @media (max-width: 768px) {
+    html {
+        font-size: 14px;
+        font-size: clamp(5px, 3.5625vw, 14px);
+    }
+
+    body {
+        padding: 1.14rem;
+        font-size: 1rem;
+    }
+
     .container {
-        padding: 10px;
+        padding: 0;
+        width: 100%;
     }
     
     .settings-card {
-        padding: 20px;
+        padding: 1.43rem;
+        width: 100%;
+        border-radius: 1.07rem;
+    }
+
+    header {
+        margin-bottom: 1.43rem;
     }
     
     header h1 {
-        font-size: 2em;
+        font-size: 1.29rem;
+    }
+
+    header p {
+        font-size: 0.86rem;
+    }
+
+    .settings-card h2 {
+        font-size: 1.14rem;
+    }
+
+    .sensor-grid,
+    .history-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.14rem;
+    }
+
+    .sensor-reading,
+    .history-reading {
+        min-width: 0;
+        width: 100%;
+        padding: 1.43rem;
+        border-radius: 0.71rem;
+    }
+
+    .sensor-value {
+        font-size: 1.43rem;
+    }
+
+    .reading-time {
+        font-size: 0.71rem;
+        overflow-wrap: anywhere;
+    }
+
+    .sensor-reading h3,
+    .history-reading h3 {
+        margin-bottom: 0.86rem;
+        font-size: 0.93rem;
+        overflow-wrap: anywhere;
+    }
+
+    .history-reading p,
+    label {
+        font-size: 0.86rem;
+    }
+
+    .history-reading p {
+        margin: 0.57rem 0;
+    }
+
+    .history-heading {
+        margin-top: 2.14rem;
+    }
+
+    .form-group {
+        margin-bottom: 1.43rem;
+    }
+
+    label {
+        margin-bottom: 0.57rem;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    input[type="password"] {
+        padding: 0.86rem 1.07rem;
+        border-radius: 0.57rem;
+        font-size: 1rem;
+    }
+
+    .btn-primary,
+    .btn-secondary {
+        padding: 0.64rem 0.86rem;
+        margin: 0.71rem 0.71rem 0 0;
+        font-size: 0.86rem;
+    }
+
+    .page-actions {
+        gap: 0.71rem;
+        margin-bottom: 1.43rem;
+    }
+
+    .status-message {
+        margin-top: 1.43rem;
+        padding: 1.07rem;
+        font-size: 0.86rem;
+    }
+}
+
+@media (max-width: 480px) {
+    body {
+        padding: 0.86rem;
+    }
+
+    .settings-card {
+        padding: 1.29rem 1.14rem;
+        border-radius: 0.86rem;
+    }
+
+    .settings-card h2 {
+        margin-bottom: 1.29rem;
+        font-size: 1.07rem;
+    }
+
+    .sensor-reading,
+    .history-reading {
+        padding: 1.14rem;
+    }
+
+    .sensor-value {
+        font-size: 1.29rem;
+    }
+
+    .page-actions {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.57rem;
+    }
+
+    .page-actions > .btn-primary,
+    .page-actions > .btn-secondary,
+    #settingsForm > .btn-primary,
+    #settingsForm > .btn-secondary {
+        display: block;
+        width: 100%;
+        margin: 0;
     }
 }
 )rawliteral";

@@ -59,6 +59,15 @@ DHT dht(DHTPIN, DHTTYPE);
 #define KEY_B 17
 bool keyBpressed = false;
 
+struct ButtonState {
+  bool reading = HIGH;
+  bool stableState = HIGH;
+  unsigned long lastChangeMillis = 0;
+};
+
+ButtonState keyAState;
+ButtonState keyBState;
+
 // configure web server
 WebServer server(80);
 // MQTT support
@@ -105,25 +114,43 @@ bool displayOn = true;
 
 bool checkIntervall(unsigned long &lastMillis, unsigned long intervall) {
   unsigned long currentMillis = millis();
-  if (currentMillis < lastMillis) {
-    lastMillis = intervall - (ULONG_MAX - lastMillis);
-  }
   if (currentMillis - lastMillis >= intervall) {
     lastMillis = currentMillis;
     return true;
-  } else {
-    return false;
   }
+  return false;
+}
+
+bool buttonPressed(uint8_t pin, ButtonState &button) {
+  bool reading = digitalRead(pin);
+  if (reading != button.reading) {
+    button.reading = reading;
+    button.lastChangeMillis = millis();
+  }
+
+  if (millis() - button.lastChangeMillis >= 30 &&
+      reading != button.stableState) {
+    button.stableState = reading;
+    return button.stableState == LOW;
+  }
+  return false;
 }
 
 void setup() {
   Serial.begin(115200);
+  unsigned long serialWaitStarted = millis();
+  while (!Serial && millis() - serialWaitStarted < 10000) {
+    delay(10);
+  }
+  Serial.println("\nYATS: setup gestartet");
+
   pinMode(KEY_A, INPUT_PULLUP);
   pinMode(KEY_B, INPUT_PULLUP);
 
   pinMode(OLED_RST, OUTPUT);
   digitalWrite(OLED_RST, HIGH);
 
+  Serial.println("YATS: initialisiere Display");
   display.begin(0, true);
   display.setRotation(1);
   display.setContrast(64);
@@ -131,13 +158,16 @@ void setup() {
 
   dht.begin();
 
+  Serial.println("YATS: initialisiere LittleFS");
   if (!LittleFS.begin()) {
     Serial.println("LittleFS Mount Fehler");
     return;
   } else {
+    Serial.println("YATS: LittleFS bereit");
     loadSettings();
   }
 
+  Serial.println("YATS: verbinde WLAN");
   connectToWiFi();
   
   configTime(gmtOffset_sec, daylightOffset_sec, ntpServer1, ntpServer2);
@@ -186,6 +216,17 @@ void loop() {
     displayPower(false);
   }
 
+  if (buttonPressed(KEY_A, keyAState)) {
+    state = state + 1;
+    if (state > 3) state = 0;
+    displayPower(true);
+  }
+
+  keyBpressed = buttonPressed(KEY_B, keyBState);
+  if (keyBpressed) {
+    displayPower(true);
+  }
+
   switch (state) {
     case 0:  //NORMAL:
       displayMeasurement();
@@ -194,14 +235,12 @@ void loop() {
       displayMinMaxTemp();
       if (keyBpressed) {
         resetMinMaxTemp();
-        keyBpressed = false;
       }
       break;
     case 2:  // MIN_HUMI + MAX_HUMI
       displayMinMaxHumi();
       if (keyBpressed) {
         resetMinMaxHumi();
-        keyBpressed = false;
       }
       break;
     case 3:  //IP_ADDRESS:
@@ -214,25 +253,7 @@ void loop() {
       display.display();
   }
 
-  if (digitalRead(KEY_A) == LOW) {
-    if (displayOn) {
-      state = state + 1;
-      if (state > 3) state = 0;
-    }
-    delay(200);
-    displayPower(true);
-  } else {
-  }
-
-  if (digitalRead(KEY_B) == LOW) {
-    if (displayOn) {
-      keyBpressed = true;
-    }
-    delay(200);
-    displayPower(true);
-  } else {
-    keyBpressed = false;
-  }
+  keyBpressed = false;
 
   server.handleClient();
 }
