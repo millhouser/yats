@@ -28,8 +28,8 @@ void connectToMqtt() {
   }
 }
 
-void publishMeasurement() {
-  if (!mqttClient.connected()) return;
+bool publishMeasurement() {
+  if (!mqttClient.connected()) return false;
 
   String topic = currentSettings.mqttTopic + "/telemetry";
   String payload = "{";
@@ -45,10 +45,12 @@ void publishMeasurement() {
     
     if (ok) {
       Serial.print("Published to "); Serial.print(topic); Serial.print(": "); Serial.println(payload);
+      return true;
     } else {
       Serial.println("MQTT publish failed");
     }
   } else {
     Serial.println("MQTT begin message failed");
   }
+  return false;
 }

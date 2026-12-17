@@ -1,5 +1,5 @@
 // start page
-const char* startPage = u8R"rawliteral(
+const char* startPage = R"rawliteral(
 <!DOCTYPE html>
 <html>
 <head>
@@ -182,7 +182,7 @@ const char* startPage = u8R"rawliteral(
 </html>
 )rawliteral";
 
-String settingsPage = u8R"rawliteral(
+String settingsPage = R"rawliteral(
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -363,7 +363,7 @@ String settingsPage = u8R"rawliteral(
 </html>
 )rawliteral";
 
-String css = u8R"rawliteral(
+String css = R"rawliteral(
 * {
     margin: 0;
     padding: 0;
