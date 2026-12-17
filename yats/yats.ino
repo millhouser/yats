@@ -87,9 +87,11 @@ unsigned long lastMqttConnectAttempt = 0;
 bool firstMqttMessageSent = false;
 bool wifiPermanentMode = false;
 unsigned long wifiPermanentStartedMillis = 0;
+bool displayPermanentMode = false;
+bool wifiConnectionInProgress = false;
 
 // define intervalls for the state machine
-#define MEASUREMENT_INTERVALL 60000 // milliseconds
+#define MINUTE_MILLISECONDS 60000
 #define RECONNECT_INTERVALL 600000 // milliseconds
 #define DISPLAY_TIMEOUT 5000 // milliseconds
 #define WIFI_PERMANENT_TIMEOUT 600000 // milliseconds
@@ -124,7 +126,8 @@ const int daylightOffset_sec = 3600;
 
 // setup state machine
 int state = 0;
-unsigned long lastMeasurementMillis = 0;
+bool measurementAttempted = false;
+time_t lastMeasurementMinute = 0;
 unsigned long lastReconnectMillis = 0;
 unsigned long DisplayTimeOutMillis = 0;
 bool displayOn = true;
@@ -165,7 +168,7 @@ void setWifiPermanentMode(bool enabled) {
   }
 
   if (enabled) {
-    if (WiFi.status() != WL_CONNECTED) {
+    if (WiFi.status() != WL_CONNECTED && !wifiConnectionInProgress) {
       connectToWiFi(true, true);
     }
     startWebServer();
@@ -195,24 +198,23 @@ bool dormantButtonWakeOccurred(uint8_t pin) {
 }
 
 void dormantUntilNextMeasurement() {
-  unsigned long elapsed = millis() - lastMeasurementMillis;
-  if (elapsed >= MEASUREMENT_INTERVALL) return;
+  struct timeval timeBeforeSleep;
+  if (gettimeofday(&timeBeforeSleep, nullptr) != 0) {
+    Serial.println("Could not read wall clock before dormant sleep");
+    delay(100);
+    return;
+  }
 
-  uint32_t remaining = MEASUREMENT_INTERVALL - elapsed;
+  uint32_t elapsedInMinute =
+      static_cast<uint32_t>(timeBeforeSleep.tv_sec % 60) * 1000 +
+      static_cast<uint32_t>(timeBeforeSleep.tv_usec / 1000);
+  uint32_t remaining = MINUTE_MILLISECONDS - elapsedInMinute;
   if (remaining <= 20) {
     delay(remaining);
     return;
   }
 
   configureDormantButtonWake(true);
-  struct timeval timeBeforeSleep;
-  if (gettimeofday(&timeBeforeSleep, nullptr) != 0) {
-    configureDormantButtonWake(false);
-    Serial.println("Could not read wall clock before dormant sleep");
-    delay(100);
-    return;
-  }
-
   uint64_t aonTimeBeforeSleep = powman_timer_get_ms();
   int result = LowPower.dormantFor(remaining);
   keyAWakePending = dormantButtonWakeOccurred(KEY_A);
@@ -244,11 +246,83 @@ void dormantUntilNextMeasurement() {
   }
 
   lastReconnectMillis += static_cast<unsigned long>(sleptMillis);
-  if (sleptMillis + 20 >= remaining) {
-    lastMeasurementMillis = millis() - MEASUREMENT_INTERVALL;
-  } else {
-    lastMeasurementMillis += static_cast<unsigned long>(sleptMillis);
+}
+
+void updateDisplay() {
+  if (!displayOn || !displayNeedsUpdate) return;
+
+  switch (state) {
+    case 0:
+      displayMeasurement();
+      break;
+    case 1:
+      displayMinMaxTemp();
+      break;
+    case 2:
+      displayMinMaxHumi();
+      break;
+    case 3:
+      displayLANInfo();
+      break;
+    case 4:
+      displayDisplayPermanentMode();
+      break;
+    default:
+      display.clearDisplay();
+      display.setCursor(0, 27);
+      display.print(state);
+      display.display();
   }
+  displayNeedsUpdate = false;
+}
+
+void processButtons() {
+  if (checkIntervall(DisplayTimeOutMillis, DISPLAY_TIMEOUT) &&
+      !displayPermanentMode) {
+    displayPower(false);
+  }
+
+  bool displayWasOn = displayOn;
+  bool keyAPressed = buttonPressed(KEY_A, keyAState);
+  if (keyAWakePending) {
+    keyAPressed = true;
+    keyAWakePending = false;
+  }
+
+  keyBpressed = buttonPressed(KEY_B, keyBState);
+  if (keyBWakePending) {
+    keyBpressed = true;
+    keyBWakePending = false;
+  }
+
+  if (!displayWasOn && (keyAPressed || keyBpressed)) {
+    displayPower(true);
+  } else {
+    if (keyAPressed) {
+      state = state + 1;
+      if (state > 4) state = 0;
+      displayNeedsUpdate = true;
+      displayPower(true);
+    }
+
+    if (keyBpressed) {
+      displayPower(true);
+    }
+
+    if (keyBpressed && state == 1) {
+      resetMinMaxTemp();
+    } else if (keyBpressed && state == 2) {
+      resetMinMaxHumi();
+    } else if (keyBpressed && state == 3) {
+      setWifiPermanentMode(!wifiPermanentMode);
+    } else if (keyBpressed && state == 4) {
+      displayPermanentMode = !displayPermanentMode;
+      displayNeedsUpdate = true;
+    }
+  }
+
+  updateDisplay();
+  keyBpressed = false;
 }
 
 void setup() {
@@ -274,6 +348,7 @@ void setup() {
   display.setRotation(1);
   display.setContrast(32);
   displaySplashScreen();
+  DisplayTimeOutMillis = millis();
 
   dht.begin();
 
@@ -296,6 +371,7 @@ void setup() {
 
   setClock();
   aon_timer_start_with_timeofday();
+  mqttClient.setConnectionTimeout(2000);
   // Try to connect to MQTT broker (if configured)
   connectToMqtt();
   
@@ -313,7 +389,6 @@ void setup() {
   startWebServer();
 
   DisplayTimeOutMillis = millis();
-  lastMeasurementMillis = millis() - MEASUREMENT_INTERVALL;
 }
 
 void loop() {
@@ -321,6 +396,8 @@ void loop() {
       millis() - wifiPermanentStartedMillis >= WIFI_PERMANENT_TIMEOUT) {
     setWifiPermanentMode(false);
   }
+
+  processButtons();
 
   // do a regular reconnect an update clock
   bool reconnectDue = checkIntervall(lastReconnectMillis, RECONNECT_INTERVALL);
@@ -330,9 +407,16 @@ void loop() {
     setClock();
   }
 
-  // do the measurement regularly
-  if (checkIntervall(lastMeasurementMillis, MEASUREMENT_INTERVALL)) {
-    if (measure() == 0) {
+  // Measure immediately at startup, then once at each minute boundary.
+  time_t currentMinute = time(nullptr) / 60;
+  if (!measurementAttempted || currentMinute != lastMeasurementMinute) {
+    time_t attemptedMinute = currentMinute;
+    int measureResult = measure();
+    measurementAttempted = true;
+    lastMeasurementMinute = measureResult == 0
+                                ? current_measurement.time / 60
+                                : attemptedMinute;
+    if (measureResult == 0) {
       setMinMax();
       addHistoryMeasurement();
       displayNeedsUpdate = true;
@@ -359,64 +443,7 @@ void loop() {
     }
   }
 
-  // turn off display after timeout
-  if (checkIntervall(DisplayTimeOutMillis, DISPLAY_TIMEOUT)) {
-    displayPower(false);
-  }
-
-  bool keyAPressed = buttonPressed(KEY_A, keyAState);
-  if (keyAWakePending) {
-    keyAPressed = true;
-    keyAWakePending = false;
-  }
-  if (keyAPressed) {
-    state = state + 1;
-    if (state > 3) state = 0;
-    displayNeedsUpdate = true;
-    displayPower(true);
-  }
-
-  keyBpressed = buttonPressed(KEY_B, keyBState);
-  if (keyBWakePending) {
-    keyBpressed = true;
-    keyBWakePending = false;
-  }
-  if (keyBpressed) {
-    displayPower(true);
-  }
-
-  if (keyBpressed && state == 1) {
-    resetMinMaxTemp();
-  } else if (keyBpressed && state == 2) {
-    resetMinMaxHumi();
-  } else if (keyBpressed && state == 3) {
-    setWifiPermanentMode(!wifiPermanentMode);
-  }
-
-  if (displayOn && displayNeedsUpdate) {
-    switch (state) {
-      case 0:  //NORMAL:
-        displayMeasurement();
-        break;
-      case 1:  // MIN_TEMP + MAX_TEMP
-        displayMinMaxTemp();
-        break;
-      case 2:  // MIN_HUMI + MAX_HUMI
-        displayMinMaxHumi();
-        break;
-      case 3:  //IP_ADDRESS:
-        displayLANInfo();
-        break;
-      default:
-        display.clearDisplay();
-        display.setCursor(0, 27);
-        display.print(state);
-        display.display();
-    }
-    displayNeedsUpdate = false;
-  }
-
-  keyBpressed = false;
+  processButtons();
 
   if (webServerRunning) {
     server.handleClient();
@@ -424,6 +451,7 @@ void loop() {
 
   if (firstMqttMessageSent && !wifiPermanentMode &&
       !webServerRunning && !displayOn &&
+      measurementAttempted && time(nullptr) / 60 == lastMeasurementMinute &&
       digitalRead(KEY_A) == HIGH && digitalRead(KEY_B) == HIGH &&
       keyAState.stableState == HIGH && keyBState.stableState == HIGH) {
     dormantUntilNextMeasurement();

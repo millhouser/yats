@@ -90,6 +90,15 @@ void displayLANInfo() {
   display.display();
 }
 
+void displayDisplayPermanentMode() {
+  display.clearDisplay();
+  display.setCursor(0, 9);
+  display.print(displayPermanentMode ? "Display perm.: ON" : "Display perm.: OFF");
+  display.setCursor(0, 27);
+  display.print(displayPermanentMode ? "B: OFF" : "B: ON");
+  display.display();
+}
+
 void displayPower(bool powerState) {
   if (powerState) {
     if (!displayOn) {
