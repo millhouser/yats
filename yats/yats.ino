@@ -451,7 +451,7 @@ void loop() {
 
   if (firstMqttMessageSent && !wifiPermanentMode &&
       !webServerRunning && !displayOn &&
-      !Serial &&
+//      !Serial &&
       measurementAttempted && time(nullptr) / 60 == lastMeasurementMinute &&
       digitalRead(KEY_A) == HIGH && digitalRead(KEY_B) == HIGH &&
       keyAState.stableState == HIGH && keyBState.stableState == HIGH) {
