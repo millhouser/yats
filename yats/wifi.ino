@@ -30,17 +30,21 @@ bool connectToWiFi(bool startAccessPointOnFailure, bool forceStationMode) {
     Serial.print("IP address: ");
     Serial.println(WiFi.localIP());
     return true;
-  } else if (startAccessPointOnFailure &&
-             (!firstMqttMessageSent || wifiPermanentMode)) {
+  }
+
+  Serial.print("WiFi connection failed (status code ");
+  Serial.print(static_cast<int>(WiFi.status()));
+  Serial.println(")");
+
+  if (startAccessPointOnFailure &&
+      (startupInProgress || wifiPermanentMode)) {
     Serial.println("WiFi connection failed, starting access point mode");
     WiFi.mode(WIFI_AP);
     bool accessPointStarted = WiFi.softAP(currentSettings.ssidAP.c_str());
     Serial.println(accessPointStarted ? "Access point started" : "Access point start failed");
     return accessPointStarted;
-  } else {
-    Serial.println("WiFi connection failed");
-    return false;
   }
+  return false;
 }
 
 void startWebServer() {

@@ -7,7 +7,7 @@ I was bored at home, so I bought a Raspberry Pi Pico 2W (2 Watts? Would be reall
 
 ## Battery operation
 
-Normal mode enters RP2350 dormant sleep after the first successful MQTT publish, with a timed wake at the next minute boundary and either display button able to wake it early. The WiFi radio is powered off between measurements, and the web server remains off during sleep. Button B on the LAN information screen still enables the 10-minute always-on mode.
+Normal mode enters RP2350 dormant sleep after each successful measurement, even if MQTT publishing fails; it retries at the next measurement. The WiFi radio is powered off between measurements, and the web server remains off during sleep. Button B on the LAN information screen still enables the 10-minute always-on mode.
 
 Dormant sleep is skipped while the USB Serial Monitor is connected, so the console remains available for debugging.
 

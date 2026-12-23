@@ -7,7 +7,12 @@ void loadSettings() {
       file.close();
       
       JsonDocument doc;
-      deserializeJson(doc, content);
+      DeserializationError error = deserializeJson(doc, content);
+      if (error) {
+        Serial.print("Fehler beim Einlesen der Einstellungen: ");
+        Serial.println(error.c_str());
+        return;
+      }
       
       // currentSettings.deviceName = doc["deviceName"] | "Pico Device";
       // currentSettings.refreshInterval = doc["refreshInterval"] | 10;

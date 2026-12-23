@@ -87,7 +87,6 @@ WiFiClient wifiClient;
 MqttClient mqttClient(wifiClient);
 
 unsigned long lastMqttConnectAttempt = 0;
-bool firstMqttMessageSent = false;
 bool wifiPermanentMode = false;
 unsigned long wifiPermanentStartedMillis = 0;
 bool displayPermanentMode = false;
@@ -190,7 +189,7 @@ void setWifiPermanentMode(bool enabled) {
       connectToWiFi(true, true);
     }
     startWebServer();
-  } else if (firstMqttMessageSent) {
+  } else {
     stopWebServer();
     turnWifiOff();
   }
@@ -443,7 +442,7 @@ void loop() {
 
   // do a regular reconnect an update clock
   bool reconnectDue = checkIntervall(lastReconnectMillis, RECONNECT_INTERVALL);
-  if (reconnectDue && (!firstMqttMessageSent || wifiPermanentMode)) {
+  if (reconnectDue && wifiPermanentMode) {
     connectToWiFi(true, false);
     connectToMqtt();
     setClock();
@@ -470,22 +469,22 @@ void loop() {
       }
       displayNeedsUpdate = true;
 
-      if (firstMqttMessageSent && !wifiPermanentMode) {
-        connectToWiFi(false, false);
+      if (wifiPermanentMode) {
+        connectToMqtt();
+      } else {
+        if (WiFi.status() != WL_CONNECTED) {
+          connectToWiFi(false, true);
+        }
         connectToMqtt();
         if (reconnectDue && WiFi.status() == WL_CONNECTED) {
           setClock();
         }
-      } else if (wifiPermanentMode) {
-        connectToMqtt();
       }
 
       // publish measurement over MQTT if connected
-      if (publishMeasurement()) {
-        firstMqttMessageSent = true;
-      }
+      publishMeasurement();
 
-      if (firstMqttMessageSent && !wifiPermanentMode) {
+      if (!wifiPermanentMode) {
         stopWebServer();
         turnWifiOff();
       }
@@ -500,7 +499,7 @@ void loop() {
     server.handleClient();
   }
 
-  if (firstMqttMessageSent && !wifiPermanentMode &&
+  if (!wifiPermanentMode &&
       !webServerRunning && !displayOn &&
 //      !Serial &&
       measurementAttempted && time(nullptr) / 60 == lastMeasurementMinute &&
