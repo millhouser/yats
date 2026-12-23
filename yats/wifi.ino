@@ -1,13 +1,15 @@
 
-void connectToWiFi(bool startAccessPointOnFailure, bool forceStationMode) {
-  if (wifiConnectionInProgress) return;
+bool connectToWiFi(bool startAccessPointOnFailure, bool forceStationMode) {
+  if (wifiConnectionInProgress) {
+    return WiFi.status() == WL_CONNECTED || WiFi.getMode() == WIFI_AP;
+  }
   wifiConnectionInProgress = true;
 
   Serial.println("Connecting to WiFi...");
   if (!WiFi.isPoweredOn() && !WiFi.powerOn(false)) {
     Serial.println("Could not power on WiFi hardware");
     wifiConnectionInProgress = false;
-    return;
+    return false;
   }
   if (forceStationMode) {
     WiFi.softAPdisconnect();
@@ -27,14 +29,17 @@ void connectToWiFi(bool startAccessPointOnFailure, bool forceStationMode) {
     Serial.println("WiFi connected");
     Serial.print("IP address: ");
     Serial.println(WiFi.localIP());
+    return true;
   } else if (startAccessPointOnFailure &&
              (!firstMqttMessageSent || wifiPermanentMode)) {
     Serial.println("WiFi connection failed, starting access point mode");
     WiFi.mode(WIFI_AP);
-    WiFi.softAP(currentSettings.ssidAP.c_str());
-    Serial.println("Access point started");
+    bool accessPointStarted = WiFi.softAP(currentSettings.ssidAP.c_str());
+    Serial.println(accessPointStarted ? "Access point started" : "Access point start failed");
+    return accessPointStarted;
   } else {
     Serial.println("WiFi connection failed");
+    return false;
   }
 }
 

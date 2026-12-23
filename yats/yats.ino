@@ -15,6 +15,7 @@
 #include <ArduinoJson.h> // ArduinoJson by Benoit Blanchon
 #include <time.h>
 #include <limits.h>
+#include <math.h>
 #include <sys/time.h>
 #include "html.h"
 
@@ -42,6 +43,8 @@ Settings currentSettings;
 
 // define characters for the display
 #define DEG (char)247    // '°' on the display
+#define ARROW_UP (char)24
+#define ARROW_DOWN (char)25
 
 // configure SPI
 #define OLED_MOSI 11
@@ -95,7 +98,8 @@ bool wifiConnectionInProgress = false;
 #define RECONNECT_INTERVALL 600000 // milliseconds
 #define DISPLAY_TIMEOUT 5000 // milliseconds
 #define WIFI_PERMANENT_TIMEOUT 600000 // milliseconds
-#define HISTORY_SIZE 360
+#define HISTORY_SIZE 10080
+#define HISTORY_CHART_SIZE 2880
 
 // for the displayMinMax() function
 enum minmax { MINMAX_MIN,
@@ -108,15 +112,28 @@ struct measurement {
   float humi = 0.0;
 };
 
+struct history_measurement {
+  uint32_t time;
+  int16_t tempTenths;
+  int16_t humiTenths;
+};
+
+static_assert(sizeof(history_measurement) == 8, "Unexpected history measurement size");
+
 // define measurement variables
 struct measurement current_measurement;
 struct measurement max_temp;
 struct measurement min_temp;
 struct measurement max_humi;
 struct measurement min_humi;
-struct measurement measurement_history[HISTORY_SIZE];
+struct measurement max_temp_24h;
+struct measurement min_temp_24h;
+struct measurement max_humi_24h;
+struct measurement min_humi_24h;
+struct history_measurement measurement_history[HISTORY_SIZE];
 int historyCount = 0;
 int historyStart = 0;
+bool history24hAvailable = false;
 
 // configure NTP
 const char* ntpServer1 = "pool.ntp.org";
@@ -132,6 +149,7 @@ unsigned long lastReconnectMillis = 0;
 unsigned long DisplayTimeOutMillis = 0;
 bool displayOn = true;
 bool displayNeedsUpdate = true;
+bool startupInProgress = true;
 
 bool checkIntervall(unsigned long &lastMillis, unsigned long intervall) {
   unsigned long currentMillis = millis();
@@ -162,7 +180,7 @@ void setWifiPermanentMode(bool enabled) {
   wifiPermanentStartedMillis = enabled ? millis() : 0;
   Serial.println(enabled ? "WiFi permanent mode enabled" : "WiFi normal mode enabled");
 
-  if (state == 3 && displayOn) {
+  if (state == 5 && displayOn) {
     displayLANInfo();
     displayNeedsUpdate = false;
   }
@@ -249,22 +267,28 @@ void dormantUntilNextMeasurement() {
 }
 
 void updateDisplay() {
-  if (!displayOn || !displayNeedsUpdate) return;
+  if (startupInProgress || !displayOn || !displayNeedsUpdate) return;
 
   switch (state) {
     case 0:
       displayMeasurement();
       break;
     case 1:
-      displayMinMaxTemp();
+      displayMinMaxTemp24h();
       break;
     case 2:
-      displayMinMaxHumi();
+      displayMinMaxHumi24h();
       break;
     case 3:
-      displayLANInfo();
+      displayMinMaxTemp();
       break;
     case 4:
+      displayMinMaxHumi();
+      break;
+    case 5:
+      displayLANInfo();
+      break;
+    case 6:
       displayDisplayPermanentMode();
       break;
     default:
@@ -277,6 +301,8 @@ void updateDisplay() {
 }
 
 void processButtons() {
+  if (startupInProgress) return;
+
   if (checkIntervall(DisplayTimeOutMillis, DISPLAY_TIMEOUT) &&
       !displayPermanentMode) {
     displayPower(false);
@@ -300,7 +326,7 @@ void processButtons() {
   } else {
     if (keyAPressed) {
       state = state + 1;
-      if (state > 4) state = 0;
+      if (state > 6) state = 0;
       displayNeedsUpdate = true;
       displayPower(true);
     }
@@ -309,13 +335,13 @@ void processButtons() {
       displayPower(true);
     }
 
-    if (keyBpressed && state == 1) {
+    if (keyBpressed && state == 3) {
       resetMinMaxTemp();
-    } else if (keyBpressed && state == 2) {
-      resetMinMaxHumi();
-    } else if (keyBpressed && state == 3) {
-      setWifiPermanentMode(!wifiPermanentMode);
     } else if (keyBpressed && state == 4) {
+      resetMinMaxHumi();
+    } else if (keyBpressed && state == 5) {
+      setWifiPermanentMode(!wifiPermanentMode);
+    } else if (keyBpressed && state == 6) {
       displayPermanentMode = !displayPermanentMode;
       displayNeedsUpdate = true;
     }
@@ -347,32 +373,46 @@ void setup() {
   display.begin(0, true);
   display.setRotation(1);
   display.setContrast(32);
-  displaySplashScreen();
+  displayStartupStatus("Display bereit");
   DisplayTimeOutMillis = millis();
 
   dht.begin();
 
+  displayStartupStatus("Dateisystem laden");
   Serial.println("YATS: initialisiere LittleFS");
   if (!LittleFS.begin()) {
     Serial.println("LittleFS Mount Fehler");
-    return;
   } else {
     Serial.println("YATS: LittleFS bereit");
     loadSettings();
   }
 
-  Serial.println("YATS: verbinde WLAN");
-  connectToWiFi(true, false);
+  bool wifiReady = false;
+  while (!wifiReady) {
+    displayStartupStatus("WLAN verbinden...");
+    Serial.println("YATS: verbinde WLAN");
+    wifiReady = connectToWiFi(true, false);
+    if (!wifiReady) {
+      displayStartupStatus("WLAN/AP Fehler");
+      delay(1000);
+    }
+  }
+  displayStartupStatus(WiFi.status() == WL_CONNECTED
+                           ? "WLAN bereit"
+                           : "Access Point bereit");
   
   configTime(gmtOffset_sec, daylightOffset_sec, ntpServer1, ntpServer2);
   // set time zone
   setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);  // Mitteleuropäische Zeit
   tzset();
 
-  setClock();
+  displayStartupStatus("Uhr synchronisieren");
+  bool clockSet = setClock();
+  displayStartupStatus(clockSet ? "Uhr gestellt" : "Uhr nicht verfuegbar");
   aon_timer_start_with_timeofday();
   mqttClient.setConnectionTimeout(2000);
   // Try to connect to MQTT broker (if configured)
+  displayStartupStatus("MQTT verbinden...");
   connectToMqtt();
   
   resetMinMaxTemp();
@@ -381,11 +421,13 @@ void setup() {
   server.on("/", handleRoot);
   server.on("/sensors", handleSensors);
   server.on("/history", handleHistory);
+  server.on("/history.json", handleRawHistory);
   server.on("/settingspage", handleSettingsPage);
   server.on("/settings", HTTP_GET, handleGetSettings);
   server.on("/settings", HTTP_POST, handleSaveSettings);
   server.on("/style.css", handleCSS);
 
+  displayStartupStatus("Webserver starten");
   startWebServer();
 
   DisplayTimeOutMillis = millis();
@@ -410,6 +452,9 @@ void loop() {
   // Measure immediately at startup, then once at each minute boundary.
   time_t currentMinute = time(nullptr) / 60;
   if (!measurementAttempted || currentMinute != lastMeasurementMinute) {
+    if (startupInProgress) {
+      displayStartupStatus("Erste Messung...");
+    }
     time_t attemptedMinute = currentMinute;
     int measureResult = measure();
     measurementAttempted = true;
@@ -419,6 +464,10 @@ void loop() {
     if (measureResult == 0) {
       setMinMax();
       addHistoryMeasurement();
+      if (startupInProgress) {
+        startupInProgress = false;
+        DisplayTimeOutMillis = millis();
+      }
       displayNeedsUpdate = true;
 
       if (firstMqttMessageSent && !wifiPermanentMode) {
@@ -440,6 +489,8 @@ void loop() {
         stopWebServer();
         turnWifiOff();
       }
+    } else if (startupInProgress) {
+      displayStartupStatus("Messung fehlgeschl.");
     }
   }
 

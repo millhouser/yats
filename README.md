@@ -12,3 +12,7 @@ Normal mode enters RP2350 dormant sleep after the first successful MQTT publish,
 Dormant sleep is skipped while the USB Serial Monitor is connected, so the console remains available for debugging.
 
 Dormant sleep requires Arduino-Pico core 6.5.0 or newer, which includes the `LowPower` library and Pico SDK low-power APIs.
+
+## Web history
+
+The start page charts the last 48 hours. The device keeps up to 10,080 successful readings in RAM (about seven days at one per minute), using about 79 KiB; when full, each new reading replaces the oldest. The history is stored with Unix timestamps and temperature/humidity in tenths, using 8 bytes per reading. `/history` returns the 48-hour chart data, while `/history.json` returns the full history as compact parallel `time`, `temp`, and `humi` arrays. Temperature and humidity entries align by array index; timestamps are Unix seconds. History is not persisted across reboots.

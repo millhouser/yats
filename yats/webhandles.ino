@@ -32,31 +32,61 @@ void handleSensors() {
     server.send(200, "application/json", json);
 }
 
-void handleHistory() {
-  String json = "{\"time\":[";
-  for (int i = 0; i < historyCount; i++) {
-    int index = (historyStart + i) % HISTORY_SIZE;
-    if (i > 0) json += ",";
-    json += String((unsigned long)measurement_history[index].time);
-  }
-
-  json += "],\"temp\":[";
-  for (int i = 0; i < historyCount; i++) {
-    int index = (historyStart + i) % HISTORY_SIZE;
-    if (i > 0) json += ",";
-    json += String(measurement_history[index].temp, 1);
-  }
-
-  json += "],\"humi\":[";
-  for (int i = 0; i < historyCount; i++) {
-    int index = (historyStart + i) % HISTORY_SIZE;
-    if (i > 0) json += ",";
-    json += String(measurement_history[index].humi, 1);
-  }
-  json += "]}";
-
+void sendHistoryJson(int offset, int count) {
   server.sendHeader("Cache-Control", "no-store");
-  server.send(200, "application/json", json);
+  server.chunkedResponseModeStart(200, "application/json");
+
+  String chunk;
+  chunk.reserve(512);
+  server.sendContent("{\"time\":[");
+  for (int i = 0; i < count; i++) {
+    int index = (historyStart + offset + i) % HISTORY_SIZE;
+    if (i > 0) chunk += ",";
+    chunk += String(static_cast<unsigned long>(measurement_history[index].time));
+    if (chunk.length() >= 512) {
+      server.sendContent(chunk);
+      chunk = "";
+    }
+  }
+
+  if (chunk.length()) server.sendContent(chunk);
+  chunk = "";
+  server.sendContent("],\"temp\":[");
+  for (int i = 0; i < count; i++) {
+    int index = (historyStart + offset + i) % HISTORY_SIZE;
+    if (i > 0) chunk += ",";
+    chunk += String(measurement_history[index].tempTenths / 10.0f, 1);
+    if (chunk.length() >= 512) {
+      server.sendContent(chunk);
+      chunk = "";
+    }
+  }
+
+  if (chunk.length()) server.sendContent(chunk);
+  chunk = "";
+  server.sendContent("],\"humi\":[");
+  for (int i = 0; i < count; i++) {
+    int index = (historyStart + offset + i) % HISTORY_SIZE;
+    if (i > 0) chunk += ",";
+    chunk += String(measurement_history[index].humiTenths / 10.0f, 1);
+    if (chunk.length() >= 512) {
+      server.sendContent(chunk);
+      chunk = "";
+    }
+  }
+
+  if (chunk.length()) server.sendContent(chunk);
+  server.sendContent("]}");
+  server.chunkedResponseFinalize();
+}
+
+void handleHistory() {
+  int count = historyCount < HISTORY_CHART_SIZE ? historyCount : HISTORY_CHART_SIZE;
+  sendHistoryJson(historyCount - count, count);
+}
+
+void handleRawHistory() {
+  sendHistoryJson(0, historyCount);
 }
 
 void handleGetSettings() {

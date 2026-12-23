@@ -35,7 +35,7 @@ const char* startPage = R"rawliteral(
             </div>
             <p class="reading-time">Datum/Uhrzeit: <span id="current_datetime">--.--.-- --:--</span></p>
 
-            <h2 class="history-heading">Verlauf (30 Minuten)</h2>
+            <h2 class="history-heading">Verlauf (48 Stunden)</h2>
             <div class="chart-reading">
                 <h3>Temperatur</h3>
                 <canvas id="tempChart" role="img" aria-label="Temperaturverlauf"></canvas>
@@ -64,7 +64,8 @@ const char* startPage = R"rawliteral(
             </div>
 
             <nav class="page-actions">
-                <button class="btn-primary" onclick="updateSensors()">🔄 Aktualisieren</button>
+                <button class="btn-primary" onclick="refreshData()">🔄 Aktualisieren</button>
+                <a class="btn-secondary" href="/history.json">📋 Verlauf als Rohdaten</a>
                 <a class="btn-secondary" href="/settingspage">⚙️ Zu den Einstellungen</a>
             </nav>
         </main>
@@ -72,11 +73,8 @@ const char* startPage = R"rawliteral(
 
     <script>
         function updateSensors() {
-            Promise.all([
-                fetch('/sensors').then(response => response.json()),
-                fetch('/history').then(response => response.json())
-            ])
-                .then(([data, history]) => {
+            fetch('/sensors').then(response => response.json())
+                .then(data => {
                     document.getElementById('current_temp').innerText = data.current_temp;
                     document.getElementById('current_humi').innerText = data.current_humi;
                     document.getElementById('current_datetime').innerText = data.current_datetime;
@@ -88,9 +86,20 @@ const char* startPage = R"rawliteral(
                     document.getElementById('min_humi_datetime').innerText = data.min_humi_datetime;
                     document.getElementById('max_humi').innerText = data.max_humi;
                     document.getElementById('max_humi_datetime').innerText = data.max_humi_datetime;
+                });
+        }
+
+        function updateHistory() {
+            fetch('/history').then(response => response.json())
+                .then(history => {
                     drawChart(document.getElementById('tempChart'), history.time, history.temp, '#667eea', '°C');
                     drawChart(document.getElementById('humiChart'), history.time, history.humi, '#764ba2', '%');
                 });
+        }
+
+        function refreshData() {
+            updateSensors();
+            updateHistory();
         }
 
         function drawChart(canvas, times, values, color, unit) {
@@ -173,9 +182,11 @@ const char* startPage = R"rawliteral(
         }
         
         // Status beim Laden der Seite aktualisieren
-        updateSensors();
+        refreshData();
         setInterval(updateSensors, 5000);
+        setInterval(updateHistory, 60000);
         window.addEventListener('resize', updateSensors);
+        window.addEventListener('resize', updateHistory);
 
     </script>
 </body>
