@@ -119,7 +119,7 @@ void displayLANInfo() {
   display.clearDisplay();
   display.setCursor(0, 0);
   display.print("WLAN-Informationen:");
-  display.setCursor(0, 18);
+  display.setCursor(0, 10);
   display.print("IP: ");
   if (WiFi.status() == WL_CONNECTED) {
     display.print(WiFi.localIP());
@@ -128,16 +128,16 @@ void displayLANInfo() {
   } else {
     display.print("offline");
   }
-  display.setCursor(0, 27);
+  display.setCursor(0, 19);
   display.print("SSID: ");
   if (WiFi.status() == WL_CONNECTED) {
     display.print(WiFi.SSID());
   } else {
     display.print(wifiPermanentMode ? currentSettings.ssidAP : currentSettings.ssid);
   }
-  display.setCursor(0, 36);
+  display.setCursor(0, 28);
   display.print(wifiPermanentMode ? "WiFi: ON (10 min)" : "WiFi: normal");
-  display.setCursor(0, 45);
+  display.setCursor(0, 37);
   display.print(wifiPermanentMode ? "B: normal mode" : "B: WiFi on 10 min");
   display.display();
 }

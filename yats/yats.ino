@@ -91,6 +91,15 @@ bool wifiPermanentMode = false;
 unsigned long wifiPermanentStartedMillis = 0;
 bool displayPermanentMode = false;
 bool wifiConnectionInProgress = false;
+uint32_t lastWifiConnectDurationMs = 0;
+uint32_t lastDormantRequestedMs = 0;
+uint32_t lastDormantElapsedMs = 0;
+uint32_t earlyDormantWakeCount = 0;
+int lastDormantResult = 0;
+bool lastDormantAttemptRecorded = false;
+bool lastDormantButtonWake = false;
+bool lastWifiPowerOffAttempted = false;
+bool lastWifiPowerOffSucceeded = false;
 
 // define intervalls for the state machine
 #define MINUTE_MILLISECONDS 60000
@@ -200,16 +209,16 @@ void setWifiPermanentMode(bool enabled) {
 void configureDormantButtonWake(bool enabled) {
   const uint8_t buttons[] = { KEY_A, KEY_B };
   for (uint8_t pin : buttons) {
-    uint32_t event = GPIO_IRQ_EDGE_FALL << (4 * (pin % 8));
-    io_bank0_hw->intr[pin / 8] = event;
+    gpio_acknowledge_irq(pin, GPIO_IRQ_EDGE_FALL);
     gpio_set_dormant_irq_enabled(pin, GPIO_IRQ_EDGE_FALL, enabled);
   }
 }
 
 bool dormantButtonWakeOccurred(uint8_t pin) {
   uint32_t event = GPIO_IRQ_EDGE_FALL << (4 * (pin % 8));
-  bool occurred = io_bank0_hw->dormant_wake_irq_ctrl.ints[pin / 8] & event;
-  io_bank0_hw->intr[pin / 8] = event;
+  bool occurred =
+      (io_bank0_hw->dormant_wake_irq_ctrl.ints[pin / 8] & event) != 0;
+  gpio_acknowledge_irq(pin, GPIO_IRQ_EDGE_FALL);
   gpio_set_dormant_irq_enabled(pin, GPIO_IRQ_EDGE_FALL, false);
   return occurred;
 }
@@ -232,10 +241,28 @@ void dormantUntilNextMeasurement() {
   }
 
   configureDormantButtonWake(true);
+  lastDormantRequestedMs = remaining;
+  lastDormantElapsedMs = 0;
+  lastDormantButtonWake = false;
+  lastDormantAttemptRecorded = true;
   uint64_t aonTimeBeforeSleep = powman_timer_get_ms();
   int result = LowPower.dormantFor(remaining);
+  lastDormantResult = result;
+  uint64_t sleptMillis = powman_timer_get_ms() - aonTimeBeforeSleep;
+  lastDormantElapsedMs = static_cast<uint32_t>(sleptMillis);
   keyAWakePending = dormantButtonWakeOccurred(KEY_A);
   keyBWakePending = dormantButtonWakeOccurred(KEY_B);
+  lastDormantButtonWake = keyAWakePending || keyBWakePending;
+
+  Serial.print("Dormant wake reason: ");
+  Serial.println(
+      LowPower.wakeReason() == LowPower.WAKE_PIN ? "pin"
+      : LowPower.wakeReason() == LowPower.WAKE_TIMER ? "timer"
+                                                       : "none");
+  Serial.print("Dormant result: ");
+  Serial.println(result);
+  Serial.print("Dormant elapsed ms: ");
+  Serial.println(static_cast<unsigned long>(sleptMillis));
 
   if (keyAWakePending) {
     keyAState.reading = keyAState.stableState = digitalRead(KEY_A);
@@ -253,7 +280,10 @@ void dormantUntilNextMeasurement() {
     return;
   }
 
-  uint64_t sleptMillis = powman_timer_get_ms() - aonTimeBeforeSleep;
+  if (sleptMillis + 1000 < remaining) {
+    earlyDormantWakeCount++;
+  }
+
   uint64_t totalMicros =
       static_cast<uint64_t>(timeBeforeSleep.tv_usec) + (sleptMillis % 1000) * 1000;
   timeBeforeSleep.tv_sec += static_cast<time_t>(sleptMillis / 1000 + totalMicros / 1000000);
@@ -357,6 +387,9 @@ void setup() {
     delay(10);
   }
   Serial.println("\nYATS: setup gestartet");
+  RP2040::resetReason_t resetReason = rp2040.getResetReason();
+  Serial.print("Reset reason code: ");
+  Serial.println(static_cast<int>(resetReason));
 
   pinMode(KEY_A, INPUT_PULLUP);
   pinMode(KEY_B, INPUT_PULLUP);

@@ -4,10 +4,12 @@ bool connectToWiFi(bool startAccessPointOnFailure, bool forceStationMode) {
     return WiFi.status() == WL_CONNECTED || WiFi.getMode() == WIFI_AP;
   }
   wifiConnectionInProgress = true;
+  unsigned long attemptStartedMillis = millis();
 
   Serial.println("Connecting to WiFi...");
   if (!WiFi.isPoweredOn() && !WiFi.powerOn(false)) {
     Serial.println("Could not power on WiFi hardware");
+    lastWifiConnectDurationMs = millis() - attemptStartedMillis;
     wifiConnectionInProgress = false;
     return false;
   }
@@ -22,6 +24,7 @@ bool connectToWiFi(bool startAccessPointOnFailure, bool forceStationMode) {
     processButtons();
     delay(10);
   }
+  lastWifiConnectDurationMs = millis() - attemptStartedMillis;
   wifiConnectionInProgress = false;
 
   if (WiFi.status() == WL_CONNECTED) {
@@ -63,7 +66,9 @@ void stopWebServer() {
 
 void turnWifiOff() {
   mqttClient.stop();
-  if (!WiFi.powerOff()) {
+  lastWifiPowerOffAttempted = true;
+  lastWifiPowerOffSucceeded = WiFi.powerOff();
+  if (!lastWifiPowerOffSucceeded) {
     Serial.println("Could not power off WiFi hardware");
   }
 }
