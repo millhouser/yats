@@ -91,19 +91,12 @@ bool wifiPermanentMode = false;
 unsigned long wifiPermanentStartedMillis = 0;
 bool displayPermanentMode = false;
 bool wifiConnectionInProgress = false;
-uint32_t lastWifiConnectDurationMs = 0;
-uint32_t lastDormantRequestedMs = 0;
-uint32_t lastDormantElapsedMs = 0;
-uint32_t earlyDormantWakeCount = 0;
-int lastDormantResult = 0;
-bool lastDormantAttemptRecorded = false;
-bool lastDormantButtonWake = false;
-bool lastWifiPowerOffAttempted = false;
-bool lastWifiPowerOffSucceeded = false;
 
 // define intervalls for the state machine
 #define MINUTE_MILLISECONDS 60000
 #define RECONNECT_INTERVALL 600000 // milliseconds
+#define CLOCK_SYNC_INTERVAL_MS (24ULL * 60 * 60 * 1000)
+#define CLOCK_SYNC_RETRY_INTERVAL_MS RECONNECT_INTERVALL
 #define DISPLAY_TIMEOUT 5000 // milliseconds
 #define WIFI_PERMANENT_TIMEOUT 600000 // milliseconds
 #define HISTORY_SIZE 10080
@@ -146,14 +139,15 @@ bool history24hAvailable = false;
 // configure NTP
 const char* ntpServer1 = "pool.ntp.org";
 const char* ntpServer2 = "ptbtime1.ptb.de";
-const long gmtOffset_sec = 3600;
-const int daylightOffset_sec = 3600;
 
 // setup state machine
 int state = 0;
 bool measurementAttempted = false;
 time_t lastMeasurementMinute = 0;
-unsigned long lastReconnectMillis = 0;
+uint64_t lastReconnectAonMillis = 0;
+uint64_t lastClockSyncAonMillis = 0;
+uint64_t lastClockSyncAttemptAonMillis = 0;
+bool clockSyncPending = true;
 unsigned long DisplayTimeOutMillis = 0;
 bool displayOn = true;
 bool displayNeedsUpdate = true;
@@ -166,6 +160,37 @@ bool checkIntervall(unsigned long &lastMillis, unsigned long intervall) {
     return true;
   }
   return false;
+}
+
+bool checkPowmanTimerInterval(uint64_t &lastMillis, uint64_t interval) {
+  uint64_t currentMillis = powman_timer_get_ms();
+  if (currentMillis - lastMillis >= interval) {
+    lastMillis = currentMillis;
+    return true;
+  }
+  return false;
+}
+
+void updateClockSyncDue() {
+  if (!clockSyncPending &&
+      powman_timer_get_ms() - lastClockSyncAonMillis >= CLOCK_SYNC_INTERVAL_MS) {
+    clockSyncPending = true;
+  }
+}
+
+void attemptClockSyncIfDue() {
+  uint64_t now = powman_timer_get_ms();
+  if (!clockSyncPending ||
+      now - lastClockSyncAttemptAonMillis < CLOCK_SYNC_RETRY_INTERVAL_MS ||
+      WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+
+  lastClockSyncAttemptAonMillis = now;
+  if (setClock()) {
+    lastClockSyncAonMillis = powman_timer_get_ms();
+    clockSyncPending = false;
+  }
 }
 
 bool buttonPressed(uint8_t pin, ButtonState &button) {
@@ -186,7 +211,7 @@ bool buttonPressed(uint8_t pin, ButtonState &button) {
 void setWifiPermanentMode(bool enabled) {
   wifiPermanentMode = enabled;
   wifiPermanentStartedMillis = enabled ? millis() : 0;
-  Serial.println(enabled ? "WiFi permanent mode enabled" : "WiFi normal mode enabled");
+  // Serial.println(enabled ? "WiFi permanent mode enabled" : "WiFi normal mode enabled");
 
   if (state == 5 && displayOn) {
     displayLANInfo();
@@ -226,7 +251,7 @@ bool dormantButtonWakeOccurred(uint8_t pin) {
 void dormantUntilNextMeasurement() {
   struct timeval timeBeforeSleep;
   if (gettimeofday(&timeBeforeSleep, nullptr) != 0) {
-    Serial.println("Could not read wall clock before dormant sleep");
+    // Serial.println("Could not read wall clock before dormant sleep");
     delay(100);
     return;
   }
@@ -241,28 +266,21 @@ void dormantUntilNextMeasurement() {
   }
 
   configureDormantButtonWake(true);
-  lastDormantRequestedMs = remaining;
-  lastDormantElapsedMs = 0;
-  lastDormantButtonWake = false;
-  lastDormantAttemptRecorded = true;
   uint64_t aonTimeBeforeSleep = powman_timer_get_ms();
   int result = LowPower.dormantFor(remaining);
-  lastDormantResult = result;
   uint64_t sleptMillis = powman_timer_get_ms() - aonTimeBeforeSleep;
-  lastDormantElapsedMs = static_cast<uint32_t>(sleptMillis);
   keyAWakePending = dormantButtonWakeOccurred(KEY_A);
   keyBWakePending = dormantButtonWakeOccurred(KEY_B);
-  lastDormantButtonWake = keyAWakePending || keyBWakePending;
 
-  Serial.print("Dormant wake reason: ");
-  Serial.println(
-      LowPower.wakeReason() == LowPower.WAKE_PIN ? "pin"
-      : LowPower.wakeReason() == LowPower.WAKE_TIMER ? "timer"
-                                                       : "none");
-  Serial.print("Dormant result: ");
-  Serial.println(result);
-  Serial.print("Dormant elapsed ms: ");
-  Serial.println(static_cast<unsigned long>(sleptMillis));
+  // Serial.print("Dormant wake reason: ");
+  // Serial.println(
+  //     LowPower.wakeReason() == LowPower.WAKE_PIN ? "pin"
+  //     : LowPower.wakeReason() == LowPower.WAKE_TIMER ? "timer"
+  //                                                      : "none");
+  // Serial.print("Dormant result: ");
+  // Serial.println(result);
+  // Serial.print("Dormant elapsed ms: ");
+  // Serial.println(static_cast<unsigned long>(sleptMillis));
 
   if (keyAWakePending) {
     keyAState.reading = keyAState.stableState = digitalRead(KEY_A);
@@ -274,14 +292,10 @@ void dormantUntilNextMeasurement() {
   }
 
   if (result != 0) {
-    Serial.print("Dormant sleep failed: ");
-    Serial.println(result);
+    // Serial.print("Dormant sleep failed: ");
+    // Serial.println(result);
     delay(100);
     return;
-  }
-
-  if (sleptMillis + 1000 < remaining) {
-    earlyDormantWakeCount++;
   }
 
   uint64_t totalMicros =
@@ -289,10 +303,8 @@ void dormantUntilNextMeasurement() {
   timeBeforeSleep.tv_sec += static_cast<time_t>(sleptMillis / 1000 + totalMicros / 1000000);
   timeBeforeSleep.tv_usec = static_cast<suseconds_t>(totalMicros % 1000000);
   if (settimeofday(&timeBeforeSleep, nullptr) != 0) {
-    Serial.println("Could not restore wall clock after dormant sleep");
+    // Serial.println("Could not restore wall clock after dormant sleep");
   }
-
-  lastReconnectMillis += static_cast<unsigned long>(sleptMillis);
 }
 
 void updateDisplay() {
@@ -381,15 +393,15 @@ void processButtons() {
 }
 
 void setup() {
-  Serial.begin(115200);
-  unsigned long serialWaitStarted = millis();
-  while (!Serial && millis() - serialWaitStarted < 10000) {
-    delay(10);
-  }
-  Serial.println("\nYATS: setup gestartet");
-  RP2040::resetReason_t resetReason = rp2040.getResetReason();
-  Serial.print("Reset reason code: ");
-  Serial.println(static_cast<int>(resetReason));
+  // Serial.begin(115200);
+  // unsigned long serialWaitStarted = millis();
+  // while (!Serial && millis() - serialWaitStarted < 10000) {
+  //   delay(10);
+  // }
+  // Serial.println("\nYATS: setup gestartet");
+  // RP2040::resetReason_t resetReason = rp2040.getResetReason();
+  // Serial.print("Reset reason code: ");
+  // Serial.println(static_cast<int>(resetReason));
 
   pinMode(KEY_A, INPUT_PULLUP);
   pinMode(KEY_B, INPUT_PULLUP);
@@ -401,7 +413,7 @@ void setup() {
   pinMode(OLED_RST, OUTPUT);
   digitalWrite(OLED_RST, HIGH);
 
-  Serial.println("YATS: initialisiere Display");
+  // Serial.println("YATS: initialisiere Display");
   display.begin(0, true);
   display.setRotation(1);
   display.setContrast(32);
@@ -411,18 +423,18 @@ void setup() {
   dht.begin();
 
   displayStartupStatus("Dateisystem laden");
-  Serial.println("YATS: initialisiere LittleFS");
+  // Serial.println("YATS: initialisiere LittleFS");
   if (!LittleFS.begin()) {
-    Serial.println("LittleFS Mount Fehler");
+    // Serial.println("LittleFS Mount Fehler");
   } else {
-    Serial.println("YATS: LittleFS bereit");
+    // Serial.println("YATS: LittleFS bereit");
     loadSettings();
   }
 
   bool wifiReady = false;
   while (!wifiReady) {
     displayStartupStatus("WLAN verbinden...");
-    Serial.println("YATS: verbinde WLAN");
+    // Serial.println("YATS: verbinde WLAN");
     wifiReady = connectToWiFi(true, false);
     if (!wifiReady) {
       displayStartupStatus("WLAN/AP Fehler");
@@ -433,7 +445,6 @@ void setup() {
                            ? "WLAN bereit"
                            : "Access Point bereit");
   
-  configTime(gmtOffset_sec, daylightOffset_sec, ntpServer1, ntpServer2);
   // set time zone
   setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);  // Mitteleuropäische Zeit
   tzset();
@@ -442,6 +453,11 @@ void setup() {
   bool clockSet = setClock();
   displayStartupStatus(clockSet ? "Uhr gestellt" : "Uhr nicht verfuegbar");
   aon_timer_start_with_timeofday();
+  uint64_t aonNow = powman_timer_get_ms();
+  lastReconnectAonMillis = aonNow;
+  lastClockSyncAonMillis = aonNow;
+  lastClockSyncAttemptAonMillis = aonNow;
+  clockSyncPending = !clockSet;
   mqttClient.setConnectionTimeout(2000);
   // Try to connect to MQTT broker (if configured)
   displayStartupStatus("MQTT verbinden...");
@@ -473,12 +489,16 @@ void loop() {
 
   processButtons();
 
-  // do a regular reconnect an update clock
-  bool reconnectDue = checkIntervall(lastReconnectMillis, RECONNECT_INTERVALL);
+  // Reconnect periodically when WiFi is kept on.
+  bool reconnectDue =
+      checkPowmanTimerInterval(lastReconnectAonMillis, RECONNECT_INTERVALL);
+  updateClockSyncDue();
   if (reconnectDue && wifiPermanentMode) {
     connectToWiFi(true, false);
     connectToMqtt();
-    setClock();
+  }
+  if (wifiPermanentMode) {
+    attemptClockSyncIfDue();
   }
 
   // Measure immediately at startup, then once at each minute boundary.
@@ -509,9 +529,7 @@ void loop() {
           connectToWiFi(false, true);
         }
         connectToMqtt();
-        if (reconnectDue && WiFi.status() == WL_CONNECTED) {
-          setClock();
-        }
+        attemptClockSyncIfDue();
       }
 
       // publish measurement over MQTT if connected

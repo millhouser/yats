@@ -4,12 +4,10 @@ bool connectToWiFi(bool startAccessPointOnFailure, bool forceStationMode) {
     return WiFi.status() == WL_CONNECTED || WiFi.getMode() == WIFI_AP;
   }
   wifiConnectionInProgress = true;
-  unsigned long attemptStartedMillis = millis();
 
-  Serial.println("Connecting to WiFi...");
+  // Serial.println("Connecting to WiFi...");
   if (!WiFi.isPoweredOn() && !WiFi.powerOn(false)) {
-    Serial.println("Could not power on WiFi hardware");
-    lastWifiConnectDurationMs = millis() - attemptStartedMillis;
+    // Serial.println("Could not power on WiFi hardware");
     wifiConnectionInProgress = false;
     return false;
   }
@@ -24,27 +22,26 @@ bool connectToWiFi(bool startAccessPointOnFailure, bool forceStationMode) {
     processButtons();
     delay(10);
   }
-  lastWifiConnectDurationMs = millis() - attemptStartedMillis;
   wifiConnectionInProgress = false;
 
   if (WiFi.status() == WL_CONNECTED) {
     WiFi.aggressiveLowPowerMode();
-    Serial.println("WiFi connected");
-    Serial.print("IP address: ");
-    Serial.println(WiFi.localIP());
+    // Serial.println("WiFi connected");
+    // Serial.print("IP address: ");
+    // Serial.println(WiFi.localIP());
     return true;
   }
 
-  Serial.print("WiFi connection failed (status code ");
-  Serial.print(static_cast<int>(WiFi.status()));
-  Serial.println(")");
+  // Serial.print("WiFi connection failed (status code ");
+  // Serial.print(static_cast<int>(WiFi.status()));
+  // Serial.println(")");
 
   if (startAccessPointOnFailure &&
       (startupInProgress || wifiPermanentMode)) {
-    Serial.println("WiFi connection failed, starting access point mode");
+    // Serial.println("WiFi connection failed, starting access point mode");
     WiFi.mode(WIFI_AP);
     bool accessPointStarted = WiFi.softAP(currentSettings.ssidAP.c_str());
-    Serial.println(accessPointStarted ? "Access point started" : "Access point start failed");
+    // Serial.println(accessPointStarted ? "Access point started" : "Access point start failed");
     return accessPointStarted;
   }
   return false;
@@ -66,9 +63,7 @@ void stopWebServer() {
 
 void turnWifiOff() {
   mqttClient.stop();
-  lastWifiPowerOffAttempted = true;
-  lastWifiPowerOffSucceeded = WiFi.powerOff();
-  if (!lastWifiPowerOffSucceeded) {
-    Serial.println("Could not power off WiFi hardware");
+  if (!WiFi.powerOff()) {
+    // Serial.println("Could not power off WiFi hardware");
   }
 }

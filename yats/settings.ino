@@ -9,8 +9,8 @@ void loadSettings() {
       JsonDocument doc;
       DeserializationError error = deserializeJson(doc, content);
       if (error) {
-        Serial.print("Fehler beim Einlesen der Einstellungen: ");
-        Serial.println(error.c_str());
+        // Serial.print("Fehler beim Einlesen der Einstellungen: ");
+        // Serial.println(error.c_str());
         return;
       }
       
@@ -27,10 +27,10 @@ void loadSettings() {
       currentSettings.mqttTopic = doc["mqttTopic"] | "yats";
       currentSettings.mqttUsername = doc["mqttUsername"] | "";
       currentSettings.mqttPassword = doc["mqttPassword"] | "";
-      Serial.println("Einstellungen geladen");
+      // Serial.println("Einstellungen geladen");
     }
   } else {
-    Serial.println("Keine Einstellungen gefunden, verwende Standardwerte");
+    // Serial.println("Keine Einstellungen gefunden, verwende Standardwerte");
     saveSettings(); // Speichere Standardwerte
   }
 }
@@ -55,8 +55,8 @@ void saveSettings() {
   if (file) {
     serializeJson(doc, file);
     file.close();
-    Serial.println("Einstellungen gespeichert");
+    // Serial.println("Einstellungen gespeichert");
   } else {
-    Serial.println("Fehler beim Speichern der Einstellungen");
+    // Serial.println("Fehler beim Speichern der Einstellungen");
   }
 }

@@ -8,10 +8,10 @@ void connectToMqtt() {
   String clientId = "yats-" + WiFi.localIP().toString();
   clientId.replace('.', '_');
 
-  Serial.print("Connecting to MQTT broker ");
-  Serial.print(currentSettings.mqttServer);
-  Serial.print(":");
-  Serial.println(currentSettings.mqttPort);
+  // Serial.print("Connecting to MQTT broker ");
+  // Serial.print(currentSettings.mqttServer);
+  // Serial.print(":");
+  // Serial.println(currentSettings.mqttPort);
 
   // prepare username/password pointers (nullptr if empty)
   const char* user = currentSettings.mqttUsername.length() ? currentSettings.mqttUsername.c_str() : nullptr;
@@ -22,9 +22,9 @@ void connectToMqtt() {
   // connect using optional credentials (clientId handled by library or left default)
   bool ok = mqttClient.connect(currentSettings.mqttServer.c_str(), currentSettings.mqttPort); //, user, pass);
   if (ok) {
-    Serial.println("MQTT connected");
+    // Serial.println("MQTT connected");
   } else {
-    Serial.println("MQTT connection failed");
+    // Serial.println("MQTT connection failed");
   }
 }
 
@@ -44,13 +44,13 @@ bool publishMeasurement() {
     bool ok = mqttClient.endMessage();
     
     if (ok) {
-      Serial.print("Published to "); Serial.print(topic); Serial.print(": "); Serial.println(payload);
+      // Serial.print("Published to "); Serial.print(topic); Serial.print(": "); Serial.println(payload);
       return true;
     } else {
-      Serial.println("MQTT publish failed");
+      // Serial.println("MQTT publish failed");
     }
   } else {
-    Serial.println("MQTT begin message failed");
+    // Serial.println("MQTT begin message failed");
   }
   return false;
 }

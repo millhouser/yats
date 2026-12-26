@@ -21,7 +21,7 @@ int measure() {
   float humi = dht.readHumidity();
 
   if (isnan(temp) || isnan(humi)) {
-    Serial.println("Lesefehler DHT22!");
+    // Serial.println("Lesefehler DHT22!");
     return -1;
   } else {
     current_measurement.time = now;
