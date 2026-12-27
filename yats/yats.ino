@@ -7,9 +7,6 @@
 #include <WebServer.h>
 #include <LowPower.h>
 #include <hardware/gpio.h>
-#include <hardware/powman.h>
-#include <hardware/structs/io_bank0.h>
-#include <pico/aon_timer.h>
 #include <ArduinoMqttClient.h>
 #include <LittleFS.h>
 #include <ArduinoJson.h> // ArduinoJson by Benoit Blanchon
@@ -78,6 +75,7 @@ ButtonState keyAState;
 ButtonState keyBState;
 bool keyAWakePending = false;
 bool keyBWakePending = false;
+volatile bool keyBLightSleepWake = false;
 
 // configure web server
 WebServer server(80);
@@ -95,7 +93,7 @@ bool wifiConnectionInProgress = false;
 // define intervalls for the state machine
 #define MINUTE_MILLISECONDS 60000
 #define RECONNECT_INTERVALL 600000 // milliseconds
-#define CLOCK_SYNC_INTERVAL_MS (24ULL * 60 * 60 * 1000)
+#define CLOCK_SYNC_INTERVAL_MS (24UL * 60 * 60 * 1000)
 #define CLOCK_SYNC_RETRY_INTERVAL_MS RECONNECT_INTERVALL
 #define DISPLAY_TIMEOUT 5000 // milliseconds
 #define WIFI_PERMANENT_TIMEOUT 600000 // milliseconds
@@ -144,9 +142,9 @@ const char* ntpServer2 = "ptbtime1.ptb.de";
 int state = 0;
 bool measurementAttempted = false;
 time_t lastMeasurementMinute = 0;
-uint64_t lastReconnectAonMillis = 0;
-uint64_t lastClockSyncAonMillis = 0;
-uint64_t lastClockSyncAttemptAonMillis = 0;
+unsigned long lastReconnectMillis = 0;
+unsigned long lastClockSyncMillis = 0;
+unsigned long lastClockSyncAttemptMillis = 0;
 bool clockSyncPending = true;
 unsigned long DisplayTimeOutMillis = 0;
 bool displayOn = true;
@@ -162,33 +160,24 @@ bool checkIntervall(unsigned long &lastMillis, unsigned long intervall) {
   return false;
 }
 
-bool checkPowmanTimerInterval(uint64_t &lastMillis, uint64_t interval) {
-  uint64_t currentMillis = powman_timer_get_ms();
-  if (currentMillis - lastMillis >= interval) {
-    lastMillis = currentMillis;
-    return true;
-  }
-  return false;
-}
-
 void updateClockSyncDue() {
   if (!clockSyncPending &&
-      powman_timer_get_ms() - lastClockSyncAonMillis >= CLOCK_SYNC_INTERVAL_MS) {
+      millis() - lastClockSyncMillis >= CLOCK_SYNC_INTERVAL_MS) {
     clockSyncPending = true;
   }
 }
 
 void attemptClockSyncIfDue() {
-  uint64_t now = powman_timer_get_ms();
+  unsigned long now = millis();
   if (!clockSyncPending ||
-      now - lastClockSyncAttemptAonMillis < CLOCK_SYNC_RETRY_INTERVAL_MS ||
+      now - lastClockSyncAttemptMillis < CLOCK_SYNC_RETRY_INTERVAL_MS ||
       WiFi.status() != WL_CONNECTED) {
     return;
   }
 
-  lastClockSyncAttemptAonMillis = now;
+  lastClockSyncAttemptMillis = now;
   if (setClock()) {
-    lastClockSyncAonMillis = powman_timer_get_ms();
+    lastClockSyncMillis = millis();
     clockSyncPending = false;
   }
 }
@@ -231,27 +220,17 @@ void setWifiPermanentMode(bool enabled) {
   displayNeedsUpdate = true;
 }
 
-void configureDormantButtonWake(bool enabled) {
-  const uint8_t buttons[] = { KEY_A, KEY_B };
-  for (uint8_t pin : buttons) {
-    gpio_acknowledge_irq(pin, GPIO_IRQ_EDGE_FALL);
-    gpio_set_dormant_irq_enabled(pin, GPIO_IRQ_EDGE_FALL, enabled);
-  }
+void keyBLightSleepWakeIsr() {
+  keyBLightSleepWake = true;
+  // LowPower.sleepUntilPin() watches only KEY_A. Forcing KEY_A's interrupt
+  // input low (digitalRead() is unaffected) meets its LOW wake condition.
+  gpio_set_irqover(KEY_A, GPIO_OVERRIDE_LOW);
 }
 
-bool dormantButtonWakeOccurred(uint8_t pin) {
-  uint32_t event = GPIO_IRQ_EDGE_FALL << (4 * (pin % 8));
-  bool occurred =
-      (io_bank0_hw->dormant_wake_irq_ctrl.ints[pin / 8] & event) != 0;
-  gpio_acknowledge_irq(pin, GPIO_IRQ_EDGE_FALL);
-  gpio_set_dormant_irq_enabled(pin, GPIO_IRQ_EDGE_FALL, false);
-  return occurred;
-}
-
-void dormantUntilNextMeasurement() {
+void lightSleepUntilNextMeasurement() {
   struct timeval timeBeforeSleep;
   if (gettimeofday(&timeBeforeSleep, nullptr) != 0) {
-    // Serial.println("Could not read wall clock before dormant sleep");
+    // Serial.println("Could not read wall clock before light sleep");
     delay(100);
     return;
   }
@@ -260,50 +239,40 @@ void dormantUntilNextMeasurement() {
       static_cast<uint32_t>(timeBeforeSleep.tv_sec % 60) * 1000 +
       static_cast<uint32_t>(timeBeforeSleep.tv_usec / 1000);
   uint32_t remaining = MINUTE_MILLISECONDS - elapsedInMinute;
-  if (remaining <= 20) {
-    delay(remaining);
+  // The minute may have rolled over since loop() checked it; measure first.
+  if (timeBeforeSleep.tv_sec / 60 != lastMeasurementMinute) {
     return;
   }
 
-  configureDormantButtonWake(true);
-  uint64_t aonTimeBeforeSleep = powman_timer_get_ms();
-  int result = LowPower.dormantFor(remaining);
-  uint64_t sleptMillis = powman_timer_get_ms() - aonTimeBeforeSleep;
-  keyAWakePending = dormantButtonWakeOccurred(KEY_A);
-  keyBWakePending = dormantButtonWakeOccurred(KEY_B);
+  keyBLightSleepWake = false;
+  attachInterrupt(digitalPinToInterrupt(KEY_B), keyBLightSleepWakeIsr, FALLING);
+  // A press that began before the interrupt was armed leaves no edge to catch;
+  // the normal debounce in processButtons() handles it instead.
+  bool keyBReleased = digitalRead(KEY_B) == HIGH;
+  // Light sleep keeps the system timer running, so millis() and the wall clock stay valid.
+  int result = keyBReleased ? LowPower.sleepUntilPin(KEY_A, LOW, remaining) : 0;
+  detachInterrupt(digitalPinToInterrupt(KEY_B));
+  gpio_set_irqover(KEY_A, GPIO_OVERRIDE_NORMAL);
 
-  // Serial.print("Dormant wake reason: ");
-  // Serial.println(
-  //     LowPower.wakeReason() == LowPower.WAKE_PIN ? "pin"
-  //     : LowPower.wakeReason() == LowPower.WAKE_TIMER ? "timer"
-  //                                                      : "none");
-  // Serial.print("Dormant result: ");
-  // Serial.println(result);
-  // Serial.print("Dormant elapsed ms: ");
-  // Serial.println(static_cast<unsigned long>(sleptMillis));
+  bool keyBWoke = keyBLightSleepWake;
+  bool keyAWoke = keyBReleased && result == 0 && !keyBWoke &&
+                  LowPower.wakeReason() == LowPower.WAKE_PIN;
 
-  if (keyAWakePending) {
+  if (keyAWoke) {
+    keyAWakePending = true;
     keyAState.reading = keyAState.stableState = digitalRead(KEY_A);
     keyAState.lastChangeMillis = millis();
   }
-  if (keyBWakePending) {
+  if (keyBWoke) {
+    keyBWakePending = true;
     keyBState.reading = keyBState.stableState = digitalRead(KEY_B);
     keyBState.lastChangeMillis = millis();
   }
 
   if (result != 0) {
-    // Serial.print("Dormant sleep failed: ");
+    // Serial.print("Light sleep failed: ");
     // Serial.println(result);
     delay(100);
-    return;
-  }
-
-  uint64_t totalMicros =
-      static_cast<uint64_t>(timeBeforeSleep.tv_usec) + (sleptMillis % 1000) * 1000;
-  timeBeforeSleep.tv_sec += static_cast<time_t>(sleptMillis / 1000 + totalMicros / 1000000);
-  timeBeforeSleep.tv_usec = static_cast<suseconds_t>(totalMicros % 1000000);
-  if (settimeofday(&timeBeforeSleep, nullptr) != 0) {
-    // Serial.println("Could not restore wall clock after dormant sleep");
   }
 }
 
@@ -405,10 +374,6 @@ void setup() {
 
   pinMode(KEY_A, INPUT_PULLUP);
   pinMode(KEY_B, INPUT_PULLUP);
-  // Keep the OLED bus idle during dormant; floating SPI/reset lines can corrupt its controller state.
-  LowPower.keepPins((1ULL << KEY_A) | (1ULL << KEY_B) |
-                    (1ULL << OLED_MOSI) | (1ULL << OLED_CLK) |
-                    (1ULL << OLED_DC) | (1ULL << OLED_CS) | (1ULL << OLED_RST));
 
   pinMode(OLED_RST, OUTPUT);
   digitalWrite(OLED_RST, HIGH);
@@ -452,11 +417,10 @@ void setup() {
   displayStartupStatus("Uhr synchronisieren");
   bool clockSet = setClock();
   displayStartupStatus(clockSet ? "Uhr gestellt" : "Uhr nicht verfuegbar");
-  aon_timer_start_with_timeofday();
-  uint64_t aonNow = powman_timer_get_ms();
-  lastReconnectAonMillis = aonNow;
-  lastClockSyncAonMillis = aonNow;
-  lastClockSyncAttemptAonMillis = aonNow;
+  unsigned long now = millis();
+  lastReconnectMillis = now;
+  lastClockSyncMillis = now;
+  lastClockSyncAttemptMillis = now;
   clockSyncPending = !clockSet;
   mqttClient.setConnectionTimeout(2000);
   // Try to connect to MQTT broker (if configured)
@@ -490,8 +454,7 @@ void loop() {
   processButtons();
 
   // Reconnect periodically when WiFi is kept on.
-  bool reconnectDue =
-      checkPowmanTimerInterval(lastReconnectAonMillis, RECONNECT_INTERVALL);
+  bool reconnectDue = checkIntervall(lastReconnectMillis, RECONNECT_INTERVALL);
   updateClockSyncDue();
   if (reconnectDue && wifiPermanentMode) {
     connectToWiFi(true, false);
@@ -556,6 +519,6 @@ void loop() {
       measurementAttempted && time(nullptr) / 60 == lastMeasurementMinute &&
       digitalRead(KEY_A) == HIGH && digitalRead(KEY_B) == HIGH &&
       keyAState.stableState == HIGH && keyBState.stableState == HIGH) {
-    dormantUntilNextMeasurement();
+    lightSleepUntilNextMeasurement();
   }
 }

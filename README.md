@@ -7,11 +7,13 @@ I was bored at home, so I bought a Raspberry Pi Pico 2W (2 Watts? Would be reall
 
 ## Battery operation
 
-Normal mode enters RP2350 dormant sleep after each successful measurement, even if MQTT publishing fails; it retries at the next measurement. The WiFi radio is powered off between measurements, and the web server remains off during sleep. Button B on the LAN information screen still enables the 10-minute always-on mode.
+Normal mode enters RP2350 light sleep (`LowPower.sleepUntilPin`) after each successful measurement until the next minute boundary, even if MQTT publishing fails; it retries at the next measurement. The WiFi radio is powered off between measurements, and the web server remains off during sleep. Button B on the LAN information screen still enables the 10-minute always-on mode.
 
-Dormant sleep is skipped while the USB Serial Monitor is connected, so the console remains available for debugging.
+Buttons A (GP15) and B (GP17) both wake the device; the first press only switches the display back on. The library watches a single wake pin, so the sketch sleeps on button A and a falling-edge interrupt on button B forces GP15's interrupt input low (GPIO IRQ override) to end the sleep. No extra wiring is needed.
 
-Dormant sleep requires Arduino-Pico core 6.5.0 or newer, which includes the `LowPower` library and Pico SDK low-power APIs.
+Light sleep keeps the system timer, `millis()` and the wall clock running, and leaves the USB stack enabled: a connected host stays connected, and without a host the USB clocks are only stopped for the duration of the sleep.
+
+Light sleep requires Arduino-Pico core 6.5.0 or newer, which includes the `LowPower` library.
 
 ## Web history
 

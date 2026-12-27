@@ -17,8 +17,8 @@ int measure() {
 
   time_t now = time(nullptr);
 
-  // Force a real sensor read: millis() stops during dormant sleep, so the DHT
-  // library's 2 s cache would otherwise keep returning a failed reading.
+  // Force a real sensor read so a failed reading is never served from the
+  // DHT library's 2 s cache.
   float temp = dht.readTemperature(false, true);
   float humi = dht.readHumidity();
 
