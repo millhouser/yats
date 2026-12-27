@@ -71,22 +71,7 @@ void handleSetTimeFromBrowser() {
     return;
   }
 
-  if (!clockTimeValid) {
-    historyCount = 0;
-    historyStart = 0;
-    history24hAvailable = false;
-    if (measurementAttempted) {
-      current_measurement.time = browserTime.tv_sec;
-      resetMinMaxTemp();
-      resetMinMaxHumi();
-      measurementAttempted = false;
-    }
-  }
-  clockTimeValid = true;
-  clockSyncPending = false;
-  lastClockSyncMillis = millis();
-  lastClockSyncAttemptMillis = millis();
-  displayNeedsUpdate = true;
+  recordClockSet(browserTime.tv_sec, true);
 
   server.send(200, "application/json", "{\"success\":true}");
 }

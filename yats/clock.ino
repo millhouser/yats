@@ -39,3 +39,21 @@ bool setClock() {
   // Serial.print(asctime(&timeinfo));
   return true;
 }
+
+bool setLocalDateTime(const struct tm& localDateTime, time_t& updatedTime) {
+  struct tm normalizedTime = localDateTime;
+  normalizedTime.tm_isdst = -1;
+  time_t epochTime = mktime(&normalizedTime);
+  if (epochTime < 0 || static_cast<uint64_t>(epochTime) > UINT32_MAX) {
+    return false;
+  }
+
+  struct timeval newTime = {};
+  newTime.tv_sec = epochTime;
+  if (settimeofday(&newTime, nullptr) != 0) {
+    return false;
+  }
+
+  updatedTime = epochTime;
+  return true;
+}

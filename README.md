@@ -11,6 +11,8 @@ Normal mode enters RP2350 light sleep (`LowPower.sleepUntilPin`) after each succ
 
 Buttons A (GP15) and B (GP17) both wake the device; the first press only switches the display back on. The library watches a single wake pin, so the sketch sleeps on button A and a falling-edge interrupt on button B forces GP15's interrupt input low (GPIO IRQ override) to end the sleep. No extra wiring is needed.
 
+The date/time screen follows the WLAN information screen. Press B to edit: B increments the highlighted digit and A advances. Advancing from the last time digit to the date applies the time; pressing A on the last date digit applies the date and exits editing.
+
 Light sleep keeps the system timer, `millis()` and the wall clock running, and leaves the USB stack enabled: a connected host stays connected, and without a host the USB clocks are only stopped for the duration of the sleep.
 
 Light sleep requires Arduino-Pico core 6.5.0 or newer, which includes the `LowPower` library.

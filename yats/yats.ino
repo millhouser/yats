@@ -151,6 +151,10 @@ unsigned long lastClockSyncMillis = 0;
 unsigned long lastClockSyncAttemptMillis = 0;
 bool clockSyncPending = true;
 bool clockTimeValid = false;
+struct tm dateTimeEdit = {};
+uint8_t dateTimeEditDigit = 0;
+bool dateTimeEditMode = false;
+bool dateTimeEditError = false;
 unsigned long DisplayTimeOutMillis = 0;
 bool displayOn = true;
 bool displayNeedsUpdate = true;
@@ -176,7 +180,7 @@ void attemptClockSyncIfDue() {
   unsigned long now = millis();
   if (!clockSyncPending ||
       now - lastClockSyncAttemptMillis < CLOCK_SYNC_RETRY_INTERVAL_MS ||
-      !isStationConnected()) {
+      !isStationConnected() || dateTimeEditMode) {
     return;
   }
 
@@ -186,6 +190,30 @@ void attemptClockSyncIfDue() {
     clockSyncPending = false;
     clockTimeValid = true;
   }
+}
+
+void recordClockSet(time_t newTime, bool validDate) {
+  if (validDate && !clockTimeValid) {
+    historyCount = 0;
+    historyStart = 0;
+    history24hAvailable = false;
+    if (measurementAttempted) {
+      current_measurement.time = newTime;
+      resetMinMaxTemp();
+      resetMinMaxHumi();
+    }
+    measurementAttempted = false;
+  }
+
+  if (validDate) {
+    clockTimeValid = true;
+    clockSyncPending = false;
+  }
+  if (clockTimeValid) {
+    lastClockSyncMillis = millis();
+    lastClockSyncAttemptMillis = lastClockSyncMillis;
+  }
+  displayNeedsUpdate = true;
 }
 
 bool buttonPressed(uint8_t pin, ButtonState &button) {
@@ -305,6 +333,9 @@ void updateDisplay() {
       displayLANInfo();
       break;
     case 6:
+      displayDateTimeSettings();
+      break;
+    case 7:
       displayDisplayPermanentMode();
       break;
     default:
@@ -319,7 +350,8 @@ void updateDisplay() {
 void processButtons() {
   if (startupInProgress) return;
 
-  if (checkIntervall(DisplayTimeOutMillis, DISPLAY_TIMEOUT) &&
+  if (!dateTimeEditMode &&
+      checkIntervall(DisplayTimeOutMillis, DISPLAY_TIMEOUT) &&
       !displayPermanentMode) {
     displayPower(false);
   }
@@ -339,10 +371,21 @@ void processButtons() {
 
   if (!displayWasOn && (keyAPressed || keyBpressed)) {
     displayPower(true);
+  } else if (dateTimeEditMode) {
+    if (keyAPressed) {
+      advanceDateTimeEditDigit();
+      displayNeedsUpdate = true;
+      displayPower(true);
+    } else if (keyBpressed) {
+      incrementDateTimeEditDigit();
+      dateTimeEditError = false;
+      displayNeedsUpdate = true;
+      displayPower(true);
+    }
   } else {
     if (keyAPressed) {
       state = state + 1;
-      if (state > 6) state = 0;
+      if (state > 7) state = 0;
       displayNeedsUpdate = true;
       displayPower(true);
     }
@@ -358,6 +401,9 @@ void processButtons() {
     } else if (keyBpressed && state == 5) {
       setWifiPermanentMode(!wifiPermanentMode);
     } else if (keyBpressed && state == 6) {
+      beginDateTimeEdit();
+      displayNeedsUpdate = true;
+    } else if (keyBpressed && state == 7) {
       displayPermanentMode = !displayPermanentMode;
       displayNeedsUpdate = true;
     }
@@ -480,13 +526,14 @@ void loop() {
     connectToWiFi(true, false);
     connectToMqtt();
   }
-  if (wifiPermanentMode) {
+  if (wifiPermanentMode && !dateTimeEditMode) {
     attemptClockSyncIfDue();
   }
 
   // Measure immediately at startup, then once at each minute boundary.
   time_t currentMinute = time(nullptr) / 60;
-  if (!measurementAttempted || currentMinute != lastMeasurementMinute) {
+  if (!dateTimeEditMode &&
+      (!measurementAttempted || currentMinute != lastMeasurementMinute)) {
     if (startupInProgress) {
       displayStartupStatus("Erste Messung...");
     }
