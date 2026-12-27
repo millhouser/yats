@@ -1,12 +1,97 @@
 
 void handleRoot() {
+  if (isAccessPointModeActive()) {
+    server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    server.send(200, "text/html", captivePortalPage);
+    return;
+  }
+  handleDashboard();
+}
+
+void handleDashboard() {
   server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   server.send(200, "text/html", startPage);
 }
 
+void handleCaptivePortalNotFound() {
+  if (isAccessPointModeActive()) {
+    server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/", true);
+    server.send(302, "text/plain", "");
+    return;
+  }
+  server.send(404, "text/plain", "Not found");
+}
+
+void sendTimeSyncError(int statusCode, const char* message) {
+  JsonDocument response;
+  response["success"] = false;
+  response["message"] = message;
+  String responseBody;
+  serializeJson(response, responseBody);
+  server.send(statusCode, "application/json", responseBody);
+}
+
+void handleSetTimeFromBrowser() {
+  if (!isAccessPointModeActive()) {
+    server.send(404, "application/json", "{\"success\":false,\"message\":\"Nur im Access-Point-Modus verfuegbar\"}");
+    return;
+  }
+  if (!server.hasArg("plain")) {
+    sendTimeSyncError(400, "Keine Zeitangabe erhalten");
+    return;
+  }
+
+  JsonDocument request;
+  if (deserializeJson(request, server.arg("plain")) ||
+      !request["epochSeconds"].is<uint64_t>()) {
+    sendTimeSyncError(400, "Ungueltige Zeitangabe");
+    return;
+  }
+
+  uint64_t epochSeconds = request["epochSeconds"].as<uint64_t>();
+  if (epochSeconds < 1577836800ULL ||
+      epochSeconds > static_cast<uint64_t>(std::numeric_limits<time_t>::max())) {
+    sendTimeSyncError(400, "Zeit liegt ausserhalb des gueltigen Bereichs");
+    return;
+  }
+
+  struct timeval browserTime = {};
+  browserTime.tv_sec = static_cast<time_t>(epochSeconds);
+  if (settimeofday(&browserTime, nullptr) != 0) {
+    sendTimeSyncError(500, "Systemuhr konnte nicht gestellt werden");
+    return;
+  }
+
+  if (!clockTimeValid) {
+    historyCount = 0;
+    historyStart = 0;
+    history24hAvailable = false;
+    if (measurementAttempted) {
+      current_measurement.time = browserTime.tv_sec;
+      resetMinMaxTemp();
+      resetMinMaxHumi();
+      measurementAttempted = false;
+    }
+  }
+  clockTimeValid = true;
+  clockSyncPending = false;
+  lastClockSyncMillis = millis();
+  lastClockSyncAttemptMillis = millis();
+  displayNeedsUpdate = true;
+
+  server.send(200, "application/json", "{\"success\":true}");
+}
+
 void handleSettingsPage() {
   server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-  server.send(200, "text/html", settingsPage);
+  String page = settingsPage;
+  if (isAccessPointModeActive()) {
+    page.replace("<!--AP_TIME_SYNC_LINK-->",
+                 "<nav class=\"page-actions\"><a class=\"btn-secondary\" href=\"/\">Uhrzeit-Übernahmeseite öffnen</a></nav>");
+  } else {
+    page.replace("<!--AP_TIME_SYNC_LINK-->", "");
+  }
+  server.send(200, "text/html", page);
 }
 
 void handleCSS() {

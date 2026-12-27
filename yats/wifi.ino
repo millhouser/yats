@@ -1,7 +1,7 @@
 
 bool connectToWiFi(bool startAccessPointOnFailure, bool forceStationMode) {
   if (wifiConnectionInProgress) {
-    return WiFi.status() == WL_CONNECTED || WiFi.getMode() == WIFI_AP;
+    return isStationConnected() || isAccessPointModeActive();
   }
   wifiConnectionInProgress = true;
 
@@ -17,14 +17,14 @@ bool connectToWiFi(bool startAccessPointOnFailure, bool forceStationMode) {
   }
   WiFi.beginNoBlock(currentSettings.ssid.c_str(), currentSettings.password.c_str());
   unsigned long connectionStartedMillis = millis();
-  while (WiFi.status() != WL_CONNECTED && WiFi.isPoweredOn() &&
+  while (!isStationConnected() && WiFi.isPoweredOn() &&
          millis() - connectionStartedMillis < 10000) {
     processButtons();
     delay(10);
   }
   wifiConnectionInProgress = false;
 
-  if (WiFi.status() == WL_CONNECTED) {
+  if (isStationConnected()) {
     WiFi.aggressiveLowPowerMode();
     // Serial.println("WiFi connected");
     // Serial.print("IP address: ");
@@ -58,6 +58,33 @@ void stopWebServer() {
   if (webServerRunning) {
     server.stop();
     webServerRunning = false;
+  }
+}
+
+bool isAccessPointModeActive() {
+  return WiFi.isPoweredOn() && WiFi.getMode() == WIFI_AP;
+}
+
+bool isStationConnected() {
+  return WiFi.isPoweredOn() && WiFi.getMode() != WIFI_AP &&
+         WiFi.status() == WL_CONNECTED;
+}
+
+void updateCaptivePortal() {
+  bool shouldRun = webServerRunning && isAccessPointModeActive();
+  if (!shouldRun) {
+    if (captivePortalRunning) {
+      dnsServer.stop();
+      captivePortalRunning = false;
+    }
+    return;
+  }
+
+  if (captivePortalRunning) return;
+
+  IPAddress apIp = WiFi.softAPIP();
+  if (apIp) {
+    captivePortalRunning = dnsServer.start(53, "*", apIp);
   }
 }
 

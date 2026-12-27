@@ -15,6 +15,8 @@ Light sleep keeps the system timer, `millis()` and the wall clock running, and l
 
 Light sleep requires Arduino-Pico core 6.5.0 or newer, which includes the `LowPower` library.
 
+When YATS is in access-point mode, connecting a phone or computer opens a captive page that sets the clock from that device's browser. No app is needed. If the captive page does not open automatically, browse to the access-point IP shown on the display. This page is only served in access-point mode; the normal Wi-Fi dashboard is unchanged.
+
 ## Web history
 
 The start page charts the last 48 hours. The device keeps up to 10,080 successful readings in RAM (about seven days at one per minute), using about 79 KiB; when full, each new reading replaces the oldest. The history is stored with Unix timestamps and temperature/humidity in tenths, using 8 bytes per reading. `/history` returns the 48-hour chart data, while `/history.json` returns the full history as compact parallel `time`, `temp`, and `humi` arrays. Temperature and humidity entries align by array index; timestamps are Unix seconds. History is not persisted across reboots.

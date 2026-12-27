@@ -2,7 +2,7 @@
 
 // MQTT connection helper
 void connectToMqtt() {
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (!isStationConnected()) return;
   if (mqttClient.connected()) return;
 
   String clientId = "yats-" + WiFi.localIP().toString();

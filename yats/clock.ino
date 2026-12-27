@@ -1,6 +1,6 @@
 
 bool setClock() {
-  if (WiFi.status() != WL_CONNECTED) {
+  if (!isStationConnected()) {
     // Serial.println("NTP sync skipped: Wi-Fi is not connected");
     return false;
   }

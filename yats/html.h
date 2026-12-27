@@ -1,3 +1,46 @@
+const char* captivePortalPage = R"rawliteral(
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YATS - Uhrzeit einstellen</title>
+    <link rel="stylesheet" href="/style.css?v=6">
+</head>
+<body>
+    <div class="container">
+        <main class="settings-card">
+            <h1>YATS Access Point</h1>
+            <p>Die Uhrzeit wird einmalig von der Uhr deines verbundenen Geräts übernommen.</p>
+            <p id="timeSyncStatus" role="status">Uhrzeit wird übertragen ...</p>
+            <nav class="page-actions">
+                <a class="btn-primary" href="/dashboard">Zur Sensorübersicht</a>
+            </nav>
+        </main>
+    </div>
+    <script>
+        fetch('/time', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({epochSeconds: Math.floor(Date.now() / 1000)})
+        })
+        .then(async response => {
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+                throw new Error(result.message || 'Zeitübernahme fehlgeschlagen');
+            }
+            document.getElementById('timeSyncStatus').textContent =
+                'Uhrzeit erfolgreich übernommen.';
+        })
+        .catch(error => {
+            document.getElementById('timeSyncStatus').textContent =
+                'Uhrzeit konnte nicht übernommen werden: ' + error.message;
+        });
+    </script>
+</body>
+</html>
+)rawliteral";
+
 // start page
 const char* startPage = R"rawliteral(
 <!DOCTYPE html>
@@ -210,8 +253,9 @@ String settingsPage = R"rawliteral(
         </header>
 
         <nav class="page-actions">
-            <a class="btn-secondary" href="/">← Zurück zur Startseite</a>
+            <a class="btn-secondary" href="/dashboard">← Zurück zur Startseite</a>
         </nav>
+        <!--AP_TIME_SYNC_LINK-->
         
         <div class="settings-card">
             <h2>Geräteeinstellungen</h2>

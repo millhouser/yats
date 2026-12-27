@@ -116,24 +116,28 @@ void displayMinMaxHumi24h() {
 }
 
 void displayLANInfo() {
+  bool stationConnected = isStationConnected();
+  bool accessPointActive = isAccessPointModeActive();
   display.clearDisplay();
   display.setCursor(0, 0);
   display.print("WLAN-Informationen:");
   display.setCursor(0, 10);
   display.print("IP: ");
-  if (WiFi.status() == WL_CONNECTED) {
+  if (stationConnected) {
     display.print(WiFi.localIP());
-  } else if (wifiPermanentMode) {
+  } else if (accessPointActive) {
     display.print(WiFi.softAPIP());
   } else {
     display.print("offline");
   }
   display.setCursor(0, 19);
   display.print("SSID: ");
-  if (WiFi.status() == WL_CONNECTED) {
+  if (stationConnected) {
     display.print(WiFi.SSID());
+  } else if (accessPointActive) {
+    display.print(currentSettings.ssidAP);
   } else {
-    display.print(wifiPermanentMode ? currentSettings.ssidAP : currentSettings.ssid);
+    display.print(currentSettings.ssid);
   }
   display.setCursor(0, 28);
   display.print(wifiPermanentMode ? "WiFi: ON (10 min)" : "WiFi: normal");
@@ -150,29 +154,34 @@ void updateLANInfoIfChanged() {
   static IPAddress lastIp;
   static String lastSsid;
   static bool lastWifiPermanentMode;
+  static bool lastAccessPointActive;
 
   int currentStatus = WiFi.status();
+  bool stationConnected = isStationConnected();
+  bool accessPointActive = isAccessPointModeActive();
   IPAddress currentIp(0, 0, 0, 0);
-  if (currentStatus == WL_CONNECTED) {
+  if (stationConnected) {
     currentIp = WiFi.localIP();
-  } else if (wifiPermanentMode) {
+  } else if (accessPointActive) {
     currentIp = WiFi.softAPIP();
   }
 
   bool changed = !initialized || currentStatus != lastStatus ||
                  currentIp != lastIp ||
                  wifiPermanentMode != lastWifiPermanentMode ||
-                 (currentStatus != WL_CONNECTED &&
-                  (wifiPermanentMode ? currentSettings.ssidAP : currentSettings.ssid) != lastSsid);
+                 accessPointActive != lastAccessPointActive ||
+                 (!stationConnected &&
+                  (accessPointActive ? currentSettings.ssidAP : currentSettings.ssid) != lastSsid);
   if (changed) {
-    String currentSsid = currentStatus == WL_CONNECTED
+    String currentSsid = stationConnected
                              ? WiFi.SSID()
-                             : (wifiPermanentMode ? currentSettings.ssidAP : currentSettings.ssid);
+                             : (accessPointActive ? currentSettings.ssidAP : currentSettings.ssid);
     displayNeedsUpdate = true;
     lastStatus = currentStatus;
     lastIp = currentIp;
     lastSsid = currentSsid;
     lastWifiPermanentMode = wifiPermanentMode;
+    lastAccessPointActive = accessPointActive;
     initialized = true;
   }
 }

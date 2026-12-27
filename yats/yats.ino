@@ -10,8 +10,10 @@
 #include <ArduinoMqttClient.h>
 #include <LittleFS.h>
 #include <ArduinoJson.h> // ArduinoJson by Benoit Blanchon
+#include <DNSServer.h>
 #include <time.h>
 #include <limits.h>
+#include <limits>
 #include <math.h>
 #include <sys/time.h>
 #include "html.h"
@@ -80,6 +82,8 @@ volatile bool keyBLightSleepWake = false;
 // configure web server
 WebServer server(80);
 bool webServerRunning = false;
+DNSServer dnsServer;
+bool captivePortalRunning = false;
 // MQTT support
 WiFiClient wifiClient;
 MqttClient mqttClient(wifiClient);
@@ -146,6 +150,7 @@ unsigned long lastReconnectMillis = 0;
 unsigned long lastClockSyncMillis = 0;
 unsigned long lastClockSyncAttemptMillis = 0;
 bool clockSyncPending = true;
+bool clockTimeValid = false;
 unsigned long DisplayTimeOutMillis = 0;
 bool displayOn = true;
 bool displayNeedsUpdate = true;
@@ -171,7 +176,7 @@ void attemptClockSyncIfDue() {
   unsigned long now = millis();
   if (!clockSyncPending ||
       now - lastClockSyncAttemptMillis < CLOCK_SYNC_RETRY_INTERVAL_MS ||
-      WiFi.status() != WL_CONNECTED) {
+      !isStationConnected()) {
     return;
   }
 
@@ -179,6 +184,7 @@ void attemptClockSyncIfDue() {
   if (setClock()) {
     lastClockSyncMillis = millis();
     clockSyncPending = false;
+    clockTimeValid = true;
   }
 }
 
@@ -208,7 +214,7 @@ void setWifiPermanentMode(bool enabled) {
   }
 
   if (enabled) {
-    if (WiFi.status() != WL_CONNECTED && !wifiConnectionInProgress) {
+    if (!isStationConnected() && !wifiConnectionInProgress) {
       connectToWiFi(true, true);
     }
     startWebServer();
@@ -407,7 +413,7 @@ void setup() {
       delay(1000);
     }
   }
-  displayStartupStatus(WiFi.status() == WL_CONNECTED
+  displayStartupStatus(isStationConnected()
                            ? "WLAN bereit"
                            : "Access Point bereit");
   
@@ -423,6 +429,7 @@ void setup() {
   lastClockSyncMillis = now;
   lastClockSyncAttemptMillis = now;
   clockSyncPending = !clockSet;
+  clockTimeValid = clockSet;
   mqttClient.setConnectionTimeout(2000);
   // Try to connect to MQTT broker (if configured)
   displayStartupStatus("MQTT verbinden...");
@@ -432,6 +439,8 @@ void setup() {
   resetMinMaxHumi();
 
   server.on("/", handleRoot);
+  server.on("/dashboard", handleDashboard);
+  server.on("/time", HTTP_POST, handleSetTimeFromBrowser);
   server.on("/sensors", handleSensors);
   server.on("/history", handleHistory);
   server.on("/history.json", handleRawHistory);
@@ -439,9 +448,18 @@ void setup() {
   server.on("/settings", HTTP_GET, handleGetSettings);
   server.on("/settings", HTTP_POST, handleSaveSettings);
   server.on("/style.css", handleCSS);
+  server.on("/generate_204", handleRoot);
+  server.on("/gen_204", handleRoot);
+  server.on("/hotspot-detect.html", handleRoot);
+  server.on("/library/test/success.html", handleRoot);
+  server.on("/connecttest.txt", handleRoot);
+  server.on("/ncsi.txt", handleRoot);
+  server.on("/fwlink", handleRoot);
+  server.onNotFound(handleCaptivePortalNotFound);
 
   displayStartupStatus("Webserver starten");
   startWebServer();
+  updateCaptivePortal();
 
   DisplayTimeOutMillis = millis();
 }
@@ -489,7 +507,7 @@ void loop() {
       if (wifiPermanentMode) {
         connectToMqtt();
       } else {
-        if (WiFi.status() != WL_CONNECTED) {
+        if (!isStationConnected()) {
           connectToWiFi(false, true);
         }
         connectToMqtt();
@@ -510,6 +528,10 @@ void loop() {
 
   processButtons();
 
+  updateCaptivePortal();
+  if (captivePortalRunning) {
+    dnsServer.processNextRequest();
+  }
   if (webServerRunning) {
     server.handleClient();
   }
