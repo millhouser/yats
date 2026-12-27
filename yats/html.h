@@ -31,6 +31,7 @@ const char* captivePortalPage = R"rawliteral(
             }
             document.getElementById('timeSyncStatus').textContent =
                 'Uhrzeit erfolgreich übernommen.';
+            setTimeout(() => window.location.replace('/dashboard'), 1000);
         })
         .catch(error => {
             document.getElementById('timeSyncStatus').textContent =

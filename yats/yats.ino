@@ -440,6 +440,7 @@ void setup() {
 
   server.on("/", handleRoot);
   server.on("/dashboard", handleDashboard);
+  server.on("/timesync", handleManualTimeSyncPage);
   server.on("/time", HTTP_POST, handleSetTimeFromBrowser);
   server.on("/sensors", handleSensors);
   server.on("/history", handleHistory);

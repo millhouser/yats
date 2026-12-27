@@ -71,7 +71,8 @@ bool isStationConnected() {
 }
 
 void updateCaptivePortal() {
-  bool shouldRun = webServerRunning && isAccessPointModeActive();
+  bool shouldRun = webServerRunning && isAccessPointModeActive() &&
+                   !clockTimeValid;
   if (!shouldRun) {
     if (captivePortalRunning) {
       dnsServer.stop();

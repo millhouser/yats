@@ -1,11 +1,20 @@
 
 void handleRoot() {
-  if (isAccessPointModeActive()) {
+  if (isAccessPointModeActive() && !clockTimeValid) {
     server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     server.send(200, "text/html", captivePortalPage);
     return;
   }
   handleDashboard();
+}
+
+void handleManualTimeSyncPage() {
+  if (!isAccessPointModeActive()) {
+    server.send(404, "text/plain", "Not found");
+    return;
+  }
+  server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  server.send(200, "text/html", captivePortalPage);
 }
 
 void handleDashboard() {
@@ -14,7 +23,7 @@ void handleDashboard() {
 }
 
 void handleCaptivePortalNotFound() {
-  if (isAccessPointModeActive()) {
+  if (isAccessPointModeActive() && !clockTimeValid) {
     server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/", true);
     server.send(302, "text/plain", "");
     return;
@@ -87,7 +96,7 @@ void handleSettingsPage() {
   String page = settingsPage;
   if (isAccessPointModeActive()) {
     page.replace("<!--AP_TIME_SYNC_LINK-->",
-                 "<nav class=\"page-actions\"><a class=\"btn-secondary\" href=\"/\">Uhrzeit-Übernahmeseite öffnen</a></nav>");
+                 "<nav class=\"page-actions\"><a class=\"btn-secondary\" href=\"/timesync\">Uhrzeit-Übernahmeseite öffnen</a></nav>");
   } else {
     page.replace("<!--AP_TIME_SYNC_LINK-->", "");
   }
