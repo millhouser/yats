@@ -142,6 +142,41 @@ void displayLANInfo() {
   display.display();
 }
 
+void updateLANInfoIfChanged() {
+  if (state != 5 || !displayOn) return;
+
+  static bool initialized = false;
+  static int lastStatus;
+  static IPAddress lastIp;
+  static String lastSsid;
+  static bool lastWifiPermanentMode;
+
+  int currentStatus = WiFi.status();
+  IPAddress currentIp(0, 0, 0, 0);
+  if (currentStatus == WL_CONNECTED) {
+    currentIp = WiFi.localIP();
+  } else if (wifiPermanentMode) {
+    currentIp = WiFi.softAPIP();
+  }
+
+  bool changed = !initialized || currentStatus != lastStatus ||
+                 currentIp != lastIp ||
+                 wifiPermanentMode != lastWifiPermanentMode ||
+                 (currentStatus != WL_CONNECTED &&
+                  (wifiPermanentMode ? currentSettings.ssidAP : currentSettings.ssid) != lastSsid);
+  if (changed) {
+    String currentSsid = currentStatus == WL_CONNECTED
+                             ? WiFi.SSID()
+                             : (wifiPermanentMode ? currentSettings.ssidAP : currentSettings.ssid);
+    displayNeedsUpdate = true;
+    lastStatus = currentStatus;
+    lastIp = currentIp;
+    lastSsid = currentSsid;
+    lastWifiPermanentMode = wifiPermanentMode;
+    initialized = true;
+  }
+}
+
 void displayDisplayPermanentMode() {
   display.clearDisplay();
   display.setCursor(0, 9);

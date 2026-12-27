@@ -357,6 +357,7 @@ void processButtons() {
     }
   }
 
+  updateLANInfoIfChanged();
   updateDisplay();
   keyBpressed = false;
 }
